@@ -175,7 +175,7 @@ let cached: MacRuntimeConfig | null = null;
 let cachedUntil = 0;
 let inFlight: Promise<MacRuntimeConfig | null> | null = null;
 
-export async function getMacRuntimeConfig(forceRefresh = false): Promise<MacRuntimeConfig | null> {
+export async function getMacRuntimeConfig(forceRefresh = false, oidcToken?: string): Promise<MacRuntimeConfig | null> {
   if (!process.env.VERCEL) return null;
   if (!forceRefresh && cached && Date.now() < cachedUntil) return cached;
   if (inFlight) return inFlight;
@@ -183,7 +183,7 @@ export async function getMacRuntimeConfig(forceRefresh = false): Promise<MacRunt
   inFlight = (async () => {
     // Never accept identity material from an inbound HTTP request. Mint the
     // workload token inside this Vercel function invocation.
-    const token = await getVercelOidcToken();
+    const token = oidcToken ?? await getVercelOidcToken();
     const response = await fetch(MAC_RUNTIME_CONFIG_URL, buildMacRuntimeConfigRequest(token));
     if (!response.ok) throw new Error(`MAC_RUNTIME_CONFIG_UNAVAILABLE_${response.status}`);
     const body = validateMacRuntimeConfig(await response.json());
