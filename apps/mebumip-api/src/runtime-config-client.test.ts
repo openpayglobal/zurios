@@ -6,6 +6,7 @@ import {
   validateMacRuntimeConfig,
   validateMacRuntimeConfigUrl,
   validateMacRuntimeMongoUri,
+  getMacRuntimeConfig,
   resolveMacDatabaseUri,
 } from "./runtime-config-client.js";
 
@@ -134,4 +135,35 @@ test("blocked secret delivery cannot carry secret values", () => {
     ...validConfig(),
     secretAccess: "unexpected-state",
   }), /MAC_RUNTIME_CONFIG_INVALID/);
+});
+
+test("MAC runtime bootstrap uses the request-scoped OIDC token without a module-level token", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalVercel = process.env.VERCEL;
+  const originalVercelEnv = process.env.VERCEL_ENV;
+  const originalOidc = process.env.VERCEL_OIDC_TOKEN;
+  process.env.VERCEL = "1";
+  process.env.VERCEL_ENV = "production";
+  delete process.env.VERCEL_OIDC_TOKEN;
+  let authorization = "";
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    authorization = new Headers(init?.headers).get("authorization") ?? "";
+    return new Response(JSON.stringify(validConfig()), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  try {
+    const runtime = await getMacRuntimeConfig(true, "request-scoped-oidc-token");
+    assert.equal(authorization, "Bearer request-scoped-oidc-token");
+    assert.equal(runtime?.service, "zuri-mebumip-api");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = originalVercel;
+    if (originalVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = originalVercelEnv;
+    if (originalOidc === undefined) delete process.env.VERCEL_OIDC_TOKEN;
+    else process.env.VERCEL_OIDC_TOKEN = originalOidc;
+  }
 });
