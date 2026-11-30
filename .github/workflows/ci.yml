@@ -32,6 +32,8 @@ jobs:
           path: pnpm-lock.yaml
           if-no-files-found: error
           retention-days: 1
+      - name: Audit workspace dependencies for high and critical advisories
+        run: pnpm audit --audit-level=high
       - name: Start MongoDB replica set
         run: |
           docker run -d --name zuri-mongo -p 27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all
