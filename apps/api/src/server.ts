@@ -18,7 +18,7 @@ import { createMongoEventBusPublisher, dispatchOutboxBatch, runOutboxWorker } fr
 const app = Fastify({ logger: true, bodyLimit: 1_048_576 });
 const outboxAbortController = new AbortController();
 const teamSlug = "openpayglobal-5300s-projects";
-const teamId = "team_Gn7gvUwfzUbCZpxOIRrYK5gD";
+const teamId = "team_Gn7gvUwfzUbCZpxOIRrYK5g";
 const teamIssuer = `https://oidc.vercel.com/${teamSlug}`;
 const teamAudience = `https://vercel.com/${teamSlug}`;
 const vercelJwks = createRemoteJWKSet(new URL(`${teamIssuer}/.well-known/jwks`));
