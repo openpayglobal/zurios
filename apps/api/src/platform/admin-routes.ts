@@ -358,7 +358,7 @@ export function adminRoutes(db:Db,config:AuthConfig):FastifyPluginAsync{
    const p=principal(request);try{
     const params=z.object({key:z.enum(["defaultLocale","defaultCurrency","timezone","displayName"])}).parse(request.params);
     const body=configurationUpdateSchema.parse(request.body);
-    const valueSchemas:Record<string,z.ZodTypeAny>={defaultLocale:z.string().min(2).max(20),defaultCurrency:z.string().length(3).transform(v=>v.toUpperCase()),timezone:z.string().min(1).max(80),displayName:z.string().min(2).max(100)};
+    const valueSchemas:Record<string,z.ZodType>={defaultLocale:z.string().min(2).max(20),defaultCurrency:z.string().length(3).transform(v=>v.toUpperCase()),timezone:z.string().min(1).max(80),displayName:z.string().min(2).max(100)};
     const value=valueSchemas[params.key]!.parse(body.value);
     return await mutate(db,request,reply,p,config.jwtSecret,p.tenantId,"platform.configuration.update",async session=>{
      const now=new Date(),result=await db.collection("tenant_config").findOneAndUpdate({tenantId:p.tenantId,key:params.key},{$set:{value,updatedAt:now,updatedBy:p.userId},$setOnInsert:{tenantId:p.tenantId,key:params.key,createdAt:now,createdBy:p.userId},$inc:{version:1}},{upsert:true,returnDocument:"after",session});
