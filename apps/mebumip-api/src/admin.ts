@@ -179,6 +179,7 @@ export function registerAdminRoutes(app: FastifyInstance, db: Db): void {
       if (error instanceof Error && error.message === "TENANT_NOT_FOUND") return reply.code(404).send({ error: error.message });
       if (error instanceof Error && error.message === "USER_ALREADY_MEMBER") return reply.code(409).send({ error: error.message });
       if (error instanceof Error && error.message === "INVITATION_ALREADY_PENDING") return reply.code(409).send({ error: error.message });
+      if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) return reply.code(409).send({ error: "INVITATION_ALREADY_PENDING" });
       throw error;
     } finally {
       await session.endSession();
@@ -430,6 +431,7 @@ export function registerAdminRoutes(app: FastifyInstance, db: Db): void {
     } catch (error) {
       if (error instanceof Error && error.message === "USER_ALREADY_HAS_PLATFORM_ROLE") return reply.code(409).send({ error: error.message });
       if (error instanceof Error && error.message === "PLATFORM_ADMIN_INVITATION_ALREADY_PENDING") return reply.code(409).send({ error: error.message });
+      if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) return reply.code(409).send({ error: "PLATFORM_ADMIN_INVITATION_ALREADY_PENDING" });
       throw error;
     } finally {
       await session.endSession();
