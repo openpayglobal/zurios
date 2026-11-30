@@ -99,7 +99,8 @@ async function initializeDatabase(request: FastifyRequest): Promise<void> {
       databaseUri = resolveMacDatabaseUri(runtime);
       config.MONGODB_URI = databaseUri;
       process.env.MONGODB_URI = databaseUri;
-    } else if (process.env.VERCEL_ENV === "production") {
+    } else if (isVercelRuntime && process.env.VERCEL_ENV !== "preview") {
+      // Only Preview may fall back to its isolated Preview database variable.
       throw new Error("MAC_SECRET_DELIVERY_BLOCKED");
     }
     if (!databaseUri) throw new Error("MONGODB_NOT_CONFIGURED");
