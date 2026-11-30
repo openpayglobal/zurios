@@ -181,9 +181,9 @@ export async function getMacRuntimeConfig(forceRefresh = false, oidcToken?: stri
   if (inFlight) return inFlight;
 
   inFlight = (async () => {
-    // Prefer the request-scoped token supplied by Fastify. If it is absent,
-    // use Vercel's request context/environment helper. Local development
-    // without a linked Vercel OIDC token simply has no remote MAC snapshot.
+    // An explicit token override is reserved for controlled callers/tests.
+    // Production calls this function inside the active Vercel request context,
+    // allowing the helper to retrieve and refresh the current token.
     let token = oidcToken;
     if (!token) {
       try {
