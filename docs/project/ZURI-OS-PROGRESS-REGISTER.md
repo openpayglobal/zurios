@@ -2,8 +2,8 @@
 
 **Status:** In progress  
 **Owner:** Zuri OS programme / platform engineering  
-**Last updated:** 2026-11-20  
-**Source branches:** `feat/zuri-mebumip-foundation` (PR #14), `feat/mebumip-phase1-security-hardening` (PR #13)
+**Last updated:** 2026-11-30  
+**Source branches:** `feat/mac-secrets-user-workflow-v2` (PR #18, draft); `integration/pr13-pr14-security-reconciliation` (PR #18 base)
 
 ## 1. Executive status
 
@@ -231,3 +231,18 @@ The current GitHub changed-file inventory reports 54 paths in PR #13 and 122 in 
 - Remaining release gates: exact-head CI/CodeQL; successful API/frontend previews and live health checks; AWS OIDC/STS/KMS provisioning; production Atlas replica set, backups/PITR and network restriction; Vercel Production bootstrap variables for MAC; MAC-to-MeBuMIP live OIDC/secret-delivery acceptance; independent security review and restore drill; Meta business/app approvals and real provider credentials.
 
 **Status:** source implementation has advanced; production remains blocked and unaccepted. Do not mark Phase 1, MeBuMIP Objective A or the ecosystem release complete until the external gates above pass.
+
+
+## 30 November 2026 — latest verified checkpoint
+
+- The recursive Git tree at candidate head `37a31f889847706314be27711bf7e4756d127360` contains 237 tracked files (not truncated), including 45 files under `docs/`, 130 under `apps/` and 40 under `packages/`.
+- Exact-head GitHub CI run [46503402601](https://github.com/openpayglobal/zurios/actions/runs/46503402601) passed: frozen workspace install, high/critical dependency audit, MongoDB replica-set startup, both OpenAPI 3.1 contracts, route drift, documentation mirrors, lint, typecheck, full test suite and build. CodeQL run [46503402492](https://github.com/openpayglobal/zurios/actions/runs/46503402492) also passed.
+- The platform auth integration test now asserts that MFA-enabled tenant login returns an MFA challenge and verifies a one-time recovery code before expecting an access token. The test no longer treats a correct MFA challenge as an authenticated session.
+- MeBuMIP API bootstrap now obtains the Vercel OIDC token from the incoming request, fetches the MAC runtime snapshot, lazily establishes the MongoDB replica-set connection and rotates that connection when the MAC URI changes. Production fails closed if MAC secret access is blocked; Preview can use only its isolated deployment URI. This remains source/CI verified, not live Production accepted.
+- The OAuth provider factory owns the state-HMAC secret, and the callback test now expects the current `customer-workspace` return section. The configuration tests preserve the rule that local/Preview Production-mode runs need a bootstrap URI while Vercel Production can bootstrap through MAC.
+- Vercel project settings were updated for all four projects: system environment variables exposed; frozen Corepack/pnpm installation; dependency-aware workspace build commands for `@zuri/web`, `@zuri/api`, `@zuri/mebumip-web` and `@zuri/mebumip-api`.
+- Vercel deployment verification is blocked by the team's `api-deployments-free-per-day` limit (over 100 deployments; Vercel reports retry after 24 hours). Existing Production targets at inspection: Zuri frontend Ready but old (18 Nov); Zuri API Error; MeBuMIP frontend Error; MeBuMIP API Canceled. The Zuri API Production build previously failed resolving `@zuri/core-platform`; the build command is now dependency-aware. MeBuMIP frontend previously failed during pnpm 9.15.4 install with `ERR_INVALID_THIS`; frozen install and current workspace package-manager settings are now configured but require a fresh deployment to prove the fix.
+- The `zurios-api` project does not currently have the requested `zurios-api.vercel.app` alias attached. Do not attach it until a healthy Production API deployment exists. The existing SSO protections were not weakened.
+- PR #18 remains draft/unmerged. Eight PRs remain open (#8, #9, #10, #11, #13, #14, #15, #18); no merge or Production promotion was performed.
+
+**Still blocked:** Production Atlas replica-set and backups/PITR; removal of Atlas `0.0.0.0/0` only after safe egress is configured; AWS OIDC/STS/KMS envelope-encryption role and key; MAC's own control-plane bootstrap URI; live MAC-to-MeBuMIP OIDC/secret delivery; trusted email delivery; independent audit-key retention and restore acceptance; Meta portfolio/app credentials and approvals; browser E2E and deployed health checks. Phase 1 and Production readiness remain **In progress / Blocked**, not Complete.
