@@ -194,3 +194,8 @@ At this checkpoint, the identity-first multi-workspace foundation and PR #14 pub
 - Meta Business Portfolio/developer app creation, business and domain verification, App Review/Tech Provider approvals and real credentials. Webhook verification/inbox/replay, publishing, inbox/comments, insights, advertising, WhatsApp and external integrations remain outstanding. Meta Objective A is not complete; Objectives B–E remain phase-gated.
 
 **Status rule:** implementation present is not the same as CI-verified, deployed, production-configured or complete. Keep the release blocked until each named gate is independently verified.
+
+
+### PR #13 / PR #14 changed-path recheck — 30 November 2026
+
+The current GitHub changed-file inventory reports 54 paths in PR #13 and 122 in PR #14, 53 shared paths and one PR #13-only path (`apps/mebumip-api/src/audit-service.ts`). That path is included in PR #14 and the PR #18 candidate tree; all 54 PR #13 changed paths are present in the candidate tree. This supersedes the older 15-path PR #13-only count. Path presence does not prove semantic equivalence; overlapping auth/MFA/CSRF/audit/core-platform code still requires regression review.
