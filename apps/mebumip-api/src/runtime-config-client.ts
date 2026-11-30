@@ -10,6 +10,7 @@ export type MacRuntimeConfig = {
 };
 
 const MEBUMIP_SECRET_IDS = [
+  "mebumip-mongodb-uri",
   "resend-api-key",
   "mail-from",
   "mebumip-mfa-encryption-key",
@@ -23,6 +24,30 @@ const MEBUMIP_SECRET_IDS = [
 const MAC_RUNTIME_CONFIG_HOST = "zurios-api-openpayglobal-5300s-projects.vercel.app";
 const MAC_RUNTIME_CONFIG_PATH = "/platform/internal/runtime-config";
 const DEFAULT_MAC_RUNTIME_CONFIG_URL = `https://${MAC_RUNTIME_CONFIG_HOST}${MAC_RUNTIME_CONFIG_PATH}`;
+
+/** Only accept credentialed MongoDB Atlas SRV URIs from the MAC secret vault. */
+export function validateMacRuntimeMongoUri(value: unknown): string {
+  if (typeof value !== "string" || value.length < 32 || value.length > 4096) {
+    throw new Error("MAC_MONGODB_URI_INVALID");
+  }
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== "mongodb+srv:" ||
+      !url.hostname.endsWith(".mongodb.net") ||
+      url.hostname === "mongodb.net" ||
+      url.port !== "" ||
+      !url.username ||
+      !url.password ||
+      url.hash ||
+      url.searchParams.get("tls") === "false" ||
+      url.searchParams.get("ssl") === "false"
+    ) throw new Error("MAC_MONGODB_URI_INVALID");
+    return value;
+  } catch {
+    throw new Error("MAC_MONGODB_URI_INVALID");
+  }
+}
 
 function isExactHttpsOrigin(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 512) return false;
