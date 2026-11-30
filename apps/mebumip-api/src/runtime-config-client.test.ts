@@ -6,6 +6,7 @@ import {
   validateMacRuntimeConfig,
   validateMacRuntimeConfigUrl,
   validateMacRuntimeMongoUri,
+  resolveMacDatabaseUri,
 } from "./runtime-config-client.js";
 
 test("MAC runtime config requests carry workload identity and Vercel trusted-source proof", () => {
@@ -70,6 +71,21 @@ test("MAC database bootstrap accepts only credentialed TLS MongoDB Atlas SRV URI
     "mongodb+srv://user:password@cluster0.vvayaqf.mongodb.net/zuri_mebumip?tls=false",
     "mongodb+srv://user:password@cluster0.vvayaqf.mongodb.net/zuri_mebumip#fragment",
   ]) assert.throws(() => validateMacRuntimeMongoUri(invalid), /MAC_MONGODB_URI_INVALID/);
+});
+
+test("resolves the MeBuMIP database URI only from an enabled, service-bound MAC snapshot", () => {
+  const uri = "mongodb+srv://mebumip_user:strong-test-password@cluster0.vvayaqf.mongodb.net/zuri_mebumip?retryWrites=true&w=majority";
+  const snapshot = { ...validConfig(), secrets: { "mebumip-mongodb-uri": uri } };
+  assert.equal(resolveMacDatabaseUri(validateMacRuntimeConfig(snapshot)), uri);
+  assert.throws(() => resolveMacDatabaseUri(validateMacRuntimeConfig({
+    ...snapshot, service: "zurios-api",
+  })), /MAC_RUNTIME_CONFIG_INVALID/);
+  assert.throws(() => resolveMacDatabaseUri(validateMacRuntimeConfig({
+    ...snapshot, secrets: {}, secretAccess: "blocked_until_encryption_kms_is_configured",
+  })), /MAC_DATABASE_BOOTSTRAP_UNAVAILABLE/);
+  assert.throws(() => resolveMacDatabaseUri(validateMacRuntimeConfig({
+    ...snapshot, secrets: { "mail-from": "noreply@example.com" },
+  })), /MAC_MEBUMIP_MONGODB_URI_MISSING/);
 });
 
 test("MAC runtime config accepts a complete valid HTTPS snapshot", () => {
