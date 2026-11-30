@@ -48,6 +48,10 @@ The stack is a repository-level baseline; each product's deployable architecture
 
 Keep the default branch releasable. Use feature branches and reviewed changes for delivery. Record material architecture decisions, preserve approved product scope, and test tenant isolation, authorization boundaries, audit integrity and integration contracts before enabling business capabilities.
 
+## Project-wide audit
+
+See the [rolling project-wide implementation audit](./docs/security/PROJECT-WIDE-AUDIT-2026-11.md) for verified implementation, security findings, CI/deployment evidence and Production blockers.
+
 ## Delivery status
 
 Product-specific status is maintained in each product's progress register. MeBuMIP Phase 1 remains in progress; Meta setup is deferred by the owner, and production readiness is not claimed. See the [ecosystem overview](./docs/ZURI-ECOSYSTEM-OVERVIEW.md) and [MeBuMIP progress register](./products/zuri-mebumip/PROGRESS.md) for current programme context.
