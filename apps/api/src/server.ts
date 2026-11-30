@@ -177,7 +177,7 @@ if (process.env.VERCEL) {
 
 // Health routes are registered before database initialization so liveness remains
 // observable during Atlas outages; readiness separately reports database state.
-app.get("/health/live", async () => ({ status: "ok", service: "zuri-api" }));
+app.get("/health/live", async () => ({ status: "ok", service: "zuri-api", environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? "development" }));
 app.get("/health/ready", async (_req, reply) => {
   if (!dbReady) return reply.code(503).send({ status: "not_ready", database: "unavailable" });
   if (process.env.VERCEL_ENV === "production" && (!authConfig.jwtSecret || !authConfig.mfaEncryptionKey || (authConfig.mfaEncryptionKeyring && !authConfig.mfaEncryptionActiveKeyId))) {
