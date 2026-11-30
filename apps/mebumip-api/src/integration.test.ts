@@ -10,7 +10,7 @@ test("MongoDB-backed auth, invitation lifecycle and tenant isolation", { skip: !
   process.env.MFA_ENCRYPTION_KEY = "b".repeat(64);
   process.env.AUDIT_SIGNING_KEY = "mebumip-integration-audit-signing-key";
 
-  const [{ default: Fastify }, { MongoClient, ObjectId }, { ensureMeBuMIPIndexes }, { registerAuthRoutes }, { registerTenantMemberRoutes }, { registerAdminRoutes }, { registerDatabaseRateLimit }, { generateTotpCode, normalizeMfaRecoveryCode }, { appendAuditEvent, verifyAuditEvent, hashToken }, { getTestMailOutbox, clearTestMailOutbox }] = await Promise.all([
+  const [{ default: Fastify }, { MongoClient, ObjectId }, { ensureMeBuMIPIndexes }, { registerAuthRoutes }, { registerTenantMemberRoutes }, { registerAdminRoutes }, { registerDatabaseRateLimit }, { generateTotpCode, verifyTotp, decryptMfaSecret, normalizeMfaRecoveryCode }, { appendAuditEvent, verifyAuditEvent, hashToken }, { getTestMailOutbox, clearTestMailOutbox }] = await Promise.all([
     import("fastify"), import("mongodb"), import("./database.js"), import("./auth.js"),
     import("./tenant-members.js"), import("./admin.js"), import("./rate-limit.js"), import("./mfa.js"), import("./security.js"), import("./mail.js"),
   ]);
@@ -68,10 +68,18 @@ test("MongoDB-backed auth, invitation lifecycle and tenant isolation", { skip: !
 
   const setup = await app.inject({ method: "POST", url: "/v1/auth/mfa/setup", headers, payload: { currentPassword: "Integration-Owner-Password-2026!" } });
   assert.equal(setup.statusCode, 200);
-  const enabled = await app.inject({ method: "POST", url: "/v1/auth/mfa/enable", headers, payload: { code: generateTotpCode(setup.json().secret) } });
+  const setupTotpCode = generateTotpCode(setup.json().secret);
+  assert.equal(verifyTotp(setup.json().secret, setupTotpCode), true);
+  const enabled = await app.inject({ method: "POST", url: "/v1/auth/mfa/enable", headers, payload: { code: setupTotpCode } });
   assert.equal(enabled.statusCode, 200);
-  const cookieStepUp = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers: { cookie: cookieHeader, "x-csrf-token": decodeURIComponent(csrfCookie), origin: "http://localhost:5174" }, payload: { code: generateTotpCode(setup.json().secret) } });
-  assert.equal(cookieStepUp.statusCode, 200);
+  const persistedMfaUser = await db.collection("users").findOne({ _id: new ObjectId(bootstrap.json().userId) }, { projection: { mfaSecretEncrypted: 1 } });
+  assert.equal(typeof persistedMfaUser?.mfaSecretEncrypted, "string");
+  const persistedMfaSecret = decryptMfaSecret(persistedMfaUser!.mfaSecretEncrypted as string);
+  assert.equal(persistedMfaSecret, setup.json().secret);
+  const stepUpTotpCode = generateTotpCode(persistedMfaSecret);
+  assert.equal(verifyTotp(persistedMfaSecret, stepUpTotpCode), true);
+  const cookieStepUp = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers: { cookie: cookieHeader, "x-csrf-token": decodeURIComponent(csrfCookie), origin: "http://localhost:5174" }, payload: { code: stepUpTotpCode } });
+  assert.equal(cookieStepUp.statusCode, 200, JSON.stringify(cookieStepUp.json()));
   const macMembers = await app.inject({ method: "GET", url: "/v1/mac/tenants/" + String(tenant._id) + "/members", headers });
   assert.equal(macMembers.statusCode, 200);
   const protectedTenantOwner = await app.inject({ method: "PATCH", url: "/v1/mac/tenants/" + String(tenant._id) + "/members/" + bootstrap.json().userId, headers, payload: { role: "viewer" } });
