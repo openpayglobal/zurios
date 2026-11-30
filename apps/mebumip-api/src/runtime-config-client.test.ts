@@ -5,6 +5,7 @@ import {
   buildMacRuntimeConfigRequest,
   validateMacRuntimeConfig,
   validateMacRuntimeConfigUrl,
+  validateMacRuntimeMongoUri,
 } from "./runtime-config-client.js";
 
 test("MAC runtime config requests carry workload identity and Vercel trusted-source proof", () => {
@@ -56,6 +57,19 @@ const validConfig = () => ({
   ],
   secrets: { "mail-from": "noreply@example.com" },
   secretAccess: "enabled",
+});
+
+test("MAC database bootstrap accepts only credentialed TLS MongoDB Atlas SRV URIs", () => {
+  const valid = "mongodb+srv://mebumip_user:strong-test-password@cluster0.vvayaqf.mongodb.net/zuri_mebumip?retryWrites=true&w=majority";
+  assert.equal(validateMacRuntimeMongoUri(valid), valid);
+  for (const invalid of [
+    "https://cluster0.vvayaqf.mongodb.net/zuri_mebumip",
+    "mongodb://user:password@cluster0.vvayaqf.mongodb.net:27017/zuri_mebumip",
+    "mongodb+srv://user:password@attacker.example/zuri_mebumip",
+    "mongodb+srv://cluster0.vvayaqf.mongodb.net/zuri_mebumip",
+    "mongodb+srv://user:password@cluster0.vvayaqf.mongodb.net/zuri_mebumip?tls=false",
+    "mongodb+srv://user:password@cluster0.vvayaqf.mongodb.net/zuri_mebumip#fragment",
+  ]) assert.throws(() => validateMacRuntimeMongoUri(invalid), /MAC_MONGODB_URI_INVALID/);
 });
 
 test("MAC runtime config accepts a complete valid HTTPS snapshot", () => {
