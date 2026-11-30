@@ -82,7 +82,6 @@ async function initializeDatabase(request: FastifyRequest): Promise<void> {
         } else if (process.env.VERCEL_ENV === "production") {
           applyMacRuntimeSecrets({});
         }
-      }
     }
 
     let databaseUri = config.MONGODB_URI;
