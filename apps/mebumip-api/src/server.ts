@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
-import { MongoClient } from "mongodb";
+import { MongoClient, type Db } from "mongodb";
 import { config, corsOrigins, applyMacRuntimeSecrets } from "./config.js";
 import { registerAuthRoutes } from "./auth.js";
 import { registerAdminRoutes } from "./admin.js";
@@ -25,10 +25,34 @@ const app = Fastify({
   },
 });
 let mongo: MongoClient | undefined;
+let database: Db | undefined;
 let databaseReady = false;
+let databaseInitialization: Promise<void> | undefined;
 let allowedOriginsCache = [...corsOrigins];
 let allowedOriginsCacheAt = 0;
 let lastRuntimeRefreshAt = 0;
+
+async function initializeDatabase(): Promise<void> {
+  if (databaseReady) return;
+  if (!mongo || !database) throw new Error("MONGODB_NOT_CONFIGURED");
+  if (!databaseInitialization) {
+    databaseInitialization = (async () => {
+      await mongo!.connect();
+      await database!.command({ ping: 1 });
+      const hello = await database!.command({ hello: 1 });
+      if (typeof hello.setName !== "string" || hello.isWritablePrimary !== true || typeof hello.logicalSessionTimeoutMinutes !== "number") {
+        throw new Error("MONGODB_REPLICA_SET_REQUIRED");
+      }
+      await ensureMeBuMIPIndexes(database!);
+      databaseReady = true;
+      app.log.info("MeBuMIP database connection and foundation indexes established");
+    })().catch((error: unknown) => {
+      databaseInitialization = undefined;
+      throw error;
+    });
+  }
+  await databaseInitialization;
+}
 
 await app.register(helmet);
 await app.register(cors, {
@@ -106,7 +130,34 @@ app.get("/health/ready", async (_request, reply) => {
   return { status: "ready", database: "connected", runtimeSecrets: "configured" };
 });
 
-// All application routes are registered only after MongoDB indexes are ready.
+// Database initialization runs before rate limiting and application routes.
+// Liveness remains independent; readiness attempts a bounded connection and reports 503 on failure.
+app.addHook("onRequest", async (request, reply) => {
+  if (request.url.startsWith("/health/live")) return;
+  try {
+    await initializeDatabase();
+  } catch (error) {
+    request.log.error({ err: error }, "Database unavailable for request");
+    if (request.url.startsWith("/health/ready")) return;
+    return reply.code(503).send({ error: "DATABASE_UNAVAILABLE" });
+  }
+});
+
+// Register routes before Fastify is ready; requests cannot reach them until the
+// database and replica-set checks have passed in the onRequest gate.
+if (config.MONGODB_URI) {
+  mongo = new MongoClient(config.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 });
+  database = mongo.db(config.MONGODB_DATABASE);
+  registerDatabaseRateLimit(app, database);
+  registerAuthRoutes(app, database);
+  registerTenantMemberRoutes(app, database);
+  registerAdminRoutes(app, database);
+  registerCustomerWorkflowRoutes(app, database);
+  registerInfrastructureRoutes(app, database);
+} else {
+  app.log.warn("MONGODB_URI is not configured; readiness will remain unavailable");
+}
+
 // Meta product routes remain disabled until provider-specific token, webhook,
 // consent and audit controls have passed their acceptance tests.
 app.setNotFoundHandler((_request, reply) => {
@@ -118,37 +169,9 @@ app.setErrorHandler((error, request, reply) => {
   return reply.code(500).send({ error: "INTERNAL_SERVER_ERROR", correlationId: request.id });
 });
 
-if (config.MONGODB_URI) {
-  mongo = new MongoClient(config.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 });
-  try {
-    await mongo.connect();
-    const db = mongo.db(config.MONGODB_DATABASE);
-    await db.command({ ping: 1 });
-    const hello = await db.command({ hello: 1 });
-    if (typeof hello.setName !== "string" || hello.isWritablePrimary !== true || typeof hello.logicalSessionTimeoutMinutes !== "number") {
-      throw new Error("MONGODB_REPLICA_SET_REQUIRED");
-    }
-    await ensureMeBuMIPIndexes(db);
-    registerDatabaseRateLimit(app, db);
-    registerAuthRoutes(app, db);
-    registerTenantMemberRoutes(app, db);
-    registerAdminRoutes(app, db);
-    registerCustomerWorkflowRoutes(app, db);
-    registerInfrastructureRoutes(app, db);
-    databaseReady = true;
-    app.log.info("MeBuMIP database connection and foundation indexes established");
-  } catch (error) {
-    app.log.error({ err: error }, "Database initialization unavailable; API will remain unready");
-  }
-} else {
-  app.log.warn("MONGODB_URI is not configured; readiness will remain unavailable");
-}
+export default app;
 
-await app.listen({ host: config.API_HOST, port: config.API_PORT });
-
-const shutdown = async () => {
+export async function closeMeBuMIPServer(): Promise<void> {
   await app.close();
   if (mongo) await mongo.close();
-};
-process.on("SIGINT", () => void shutdown());
-process.on("SIGTERM", () => void shutdown());
+}
