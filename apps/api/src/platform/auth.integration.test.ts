@@ -190,9 +190,15 @@ test("invitation acceptance and password login use active tenant membership", {s
 
 
 
+  const platformMfaEnrollment=await beginMfaEnrollment(db,user.userId,newPassword,cfg);
+  await confirmMfaEnrollment(db,user.userId,newPassword,totpCode(platformMfaEnrollment.secret),cfg);
   const platformLogin=await login(db,cfg,{email:"auth@example.test",password:newPassword,ipHash:"integration"});
-  if(platformLogin.mfaRequired||!platformLogin.workspaceSelectionRequired)throw new Error("Expected workspace selection for platform operator");
-  const platformLoginSession=await selectWorkspace(db,cfg,platformLogin.selectionToken,"platform");
+  if(!platformLogin.mfaRequired)throw new Error("Expected MFA challenge for privileged platform operator");
+  const verifiedPlatformLogin=await verifyMfaLogin(db,cfg,platformLogin.challengeToken,totpCode(platformMfaEnrollment.secret));
+  if(!("workspaceSelectionRequired" in verifiedPlatformLogin)||!verifiedPlatformLogin.workspaceSelectionRequired)throw new Error("Expected workspace selection after MFA");
+  const platformLoginSession=await selectWorkspace(db,cfg,verifiedPlatformLogin.selectionToken,"platform");
+  const platformStepUp=await app.inject({method:"POST",url:"/auth/mfa/step-up",headers:{authorization:"Bearer "+platformLoginSession.accessToken},payload:{password:newPassword,code:totpCode(platformMfaEnrollment.secret)}});
+  assert.equal(platformStepUp.statusCode,200,platformStepUp.body);
   const platformMe=await app.inject({method:"GET",url:"/auth/me",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
   assert.equal(platformMe.statusCode,200);
   assert.equal(platformMe.json().principal.tenantId,"platform");
@@ -205,7 +211,7 @@ test("invitation acceptance and password login use active tenant membership", {s
   assert.ok(queuedAccessRequest);
   const membershipsBeforeReview=await db.collection("memberships").countDocuments({userId:user.userId});
   const reviewedAccessRequest=await app.inject({method:"PATCH",url:"/platform/admin/access-requests/"+queuedAccessRequest.requestId,headers:{authorization:"Bearer "+platformLoginSession.accessToken,"idempotency-key":"access-review-0001"},payload:{status:"approved",reason:"Approved for follow-up after organization verification."}});
-  assert.equal(reviewedAccessRequest.statusCode,200);
+  assert.equal(reviewedAccessRequest.statusCode,200,reviewedAccessRequest.body);
   assert.equal(await db.collection("memberships").countDocuments({userId:user.userId}),membershipsBeforeReview);
   const repeatedReview=await app.inject({method:"PATCH",url:"/platform/admin/access-requests/"+queuedAccessRequest.requestId,headers:{authorization:"Bearer "+platformLoginSession.accessToken,"idempotency-key":"access-review-0001"},payload:{status:"approved",reason:"Approved for follow-up after organization verification."}});
   assert.equal(repeatedReview.statusCode,200);
