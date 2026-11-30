@@ -26,7 +26,6 @@ export function CustomerWorkspace() {
   const [stepUpCode, setStepUpCode] = useState("");
   const [metaStepUpCode, setMetaStepUpCode] = useState("");
   const [assets, setAssets] = useState<MetaAsset[]>([]);
-  const [selectedConnectionId, setSelectedConnectionId] = useState("");
   const [teamMessage, setTeamMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -40,7 +39,6 @@ export function CustomerWorkspace() {
     setData(body);
     setProfile({ legalName: "", displayName: "", industry: "", countryCode: "UG", timezone: "Africa/Kampala", website: "", contactEmail: "", ...(body.businessProfile ?? {}) });
     const activeConnection = (body.connections ?? []).find((item: MetaConnection) => item.status === "connected");
-    setSelectedConnectionId(activeConnection?.id ?? "");
     if (activeConnection?.id) {
       const assetResponse = await fetch((await getMeBuMIPApiBase()) + "/v1/tenants/" + encodeURIComponent(tenant) + "/meta/connections/" + encodeURIComponent(activeConnection.id) + "/assets", { credentials: "include" });
       const assetBody = await assetResponse.json();
@@ -214,7 +212,7 @@ export function CustomerWorkspace() {
         {(data?.connections ?? []).filter((connection) => connection.status === "connected").map((connection) => <div className="phase-row" key={connection.id}>
           <div className="phase-copy"><strong>Meta business connection</strong><small>{connection.scopes.join(", ") || "Permissions not returned"}</small></div>
           <span className="status complete">connected</span>
-          <button type="button" disabled={busy || metaStepUpCode.length !== 6} onClick={() => { setSelectedConnectionId(connection.id); void discoverMetaAssets(connection.id); }}>Discover assets</button>
+          <button type="button" disabled={busy || metaStepUpCode.length !== 6} onClick={() => void discoverMetaAssets(connection.id)>Discover assets</button>
           <button type="button" disabled={busy || metaStepUpCode.length !== 6} onClick={() => void disconnectMeta(connection.id)}>Disconnect</button>
         </div>)}
         {assets.length > 0 && <div className="api-table-wrap"><table><thead><tr><th>Facebook Page</th><th>Instagram Business</th><th>Availability</th></tr></thead><tbody>{assets.map((asset) => <tr key={asset.providerAssetId}><td>{asset.name}<small>{asset.tasks.join(", ")}</small></td><td>{asset.instagramBusinessAccount?.username ?? (asset.instagramBusinessAccount?.id ? "Linked account" : "Not linked")}</td><td>{asset.status}</td></tr>)}</tbody></table></div>}
