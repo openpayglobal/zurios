@@ -130,6 +130,7 @@ export function buildMacRuntimeConfigRequest(token: string): RequestInit {
     headers: buildMacRuntimeConfigHeaders(token),
     cache: "no-store",
     redirect: "error",
+    signal: AbortSignal.timeout(5_000),
   };
 }
 
