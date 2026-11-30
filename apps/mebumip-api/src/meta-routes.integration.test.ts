@@ -230,7 +230,7 @@ test("Meta OAuth routes enforce tenant/session/step-up, persist encrypted long-l
     });
     assert.equal(browserCallback.statusCode, 303);
     const returnLocation = new URL(browserCallback.headers.location!);
-    assert.equal(returnLocation.searchParams.get("section"), "connections");
+    assert.equal(returnLocation.searchParams.get("section"), "customer-workspace");
     assert.equal(returnLocation.searchParams.get("meta_connection"), "connected");
     assert.equal(returnLocation.searchParams.get("tenantId"), String(tenantId));
     assert.ok(returnLocation.searchParams.get("connectionId"));
