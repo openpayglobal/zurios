@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { MongoClient } from "mongodb";
 
 process.env.NODE_ENV = "test";
 process.env.AUDIT_SIGNING_KEY = "meta-oauth-state-test-audit-signing-key-2026";
 const mongoUri = process.env.MONGODB_TEST_URI;
+const stateHashSecret = "meta-oauth-state-test-hmac-secret-2026";
 const { ensureMeBuMIPIndexes } = await import("./database.js");
 const { MetaOAuthStateService } = await import("./meta-oauth-state.js");
 const { verifyAuditChain } = await import("./audit-service.js");
@@ -21,11 +22,11 @@ test("Meta OAuth state is hashed, tenant/session-bound, single-use and audited",
     await ensureMeBuMIPIndexes(db);
     let now = new Date("2026-11-21T00:00:00.000Z");
     const redirectUri = "https://app.example.test/v1/meta/oauth/callback";
-    const service = new MetaOAuthStateService(db, { redirectUri, ttlMs: 60_000, now: () => now });
+    const service = new MetaOAuthStateService(db, { redirectUri, stateHashSecret, ttlMs: 60_000, now: () => now });
     const context = { tenantId: "tenant-001", userId: "user-001", sessionId: "session-001", redirectUri, requestedScopes: ["pages_show_list", "instagram_basic"] };
     const created = await service.create(context, "oauth-create-1");
     assert.equal(created.state.length, 43);
-    const hash = createHash("sha256").update(created.state).digest("hex");
+    const hash = createHmac("sha256", stateHashSecret).update(created.state).digest("hex");
     const stored = await db.collection("metaOAuthStates").findOne({ stateHash: hash });
     assert.ok(stored);
     assert.equal(JSON.stringify(stored).includes(created.state), false);
@@ -49,10 +50,10 @@ test("Meta OAuth state is hashed, tenant/session-bound, single-use and audited",
     now = new Date(now.getTime() + 60_001);
     assert.equal(await service.consume(expiring.state, context, "oauth-expired"), null);
     await assert.rejects(() => service.create({ ...context, redirectUri: "https://attacker.test/callback" }, "oauth-bad-redirect"), /META_OAUTH_REDIRECT_URI_MISMATCH/);
-    assert.throws(() => new MetaOAuthStateService(db, { redirectUri: "http://example.test/callback" }), /META_OAUTH_REDIRECT_URI_INVALID/);
-    assert.throws(() => new MetaOAuthStateService(db, { redirectUri: "http://localhost:4100/meta/callback" }), /META_OAUTH_REDIRECT_URI_INVALID/);
-    assert.throws(() => new MetaOAuthStateService(db, { redirectUri: "ftp://localhost:4100/meta/callback", allowInsecureLocalhost: true }), /META_OAUTH_REDIRECT_URI_INVALID/);
-    assert.doesNotThrow(() => new MetaOAuthStateService(db, { redirectUri: "http://localhost:4100/meta/callback", allowInsecureLocalhost: true }));
+    assert.throws(() => new MetaOAuthStateService(db, { stateHashSecret, redirectUri: "http://example.test/callback" }), /META_OAUTH_REDIRECT_URI_INVALID/);
+    assert.throws(() => new MetaOAuthStateService(db, { stateHashSecret, redirectUri: "http://localhost:4100/meta/callback" }), /META_OAUTH_REDIRECT_URI_INVALID/);
+    assert.throws(() => new MetaOAuthStateService(db, { stateHashSecret, redirectUri: "ftp://localhost:4100/meta/callback", allowInsecureLocalhost: true }), /META_OAUTH_REDIRECT_URI_INVALID/);
+    assert.doesNotThrow(() => new MetaOAuthStateService(db, { stateHashSecret, redirectUri: "http://localhost:4100/meta/callback", allowInsecureLocalhost: true }));
     const pending = await service.create(context, "oauth-pending-context");
     assert.deepEqual(await service.getPendingContext(pending.state), { tenantId: context.tenantId, userId: context.userId, sessionId: context.sessionId, redirectUri, requestedScopes: [...context.requestedScopes].sort() });
     assert.equal(await service.getPendingContext("invalid-state"), null);
@@ -73,7 +74,7 @@ test("wrong user cannot consume a Meta OAuth state", {
     await client.connect();
     await client.db().command({ ping: 1 });
     await ensureMeBuMIPIndexes(db);
-    const service = new MetaOAuthStateService(db, { redirectUri: context.redirectUri });
+    const service = new MetaOAuthStateService(db, { stateHashSecret, redirectUri: context.redirectUri });
     const created = await service.create(context, "oauth-create-user");
     assert.equal(await service.consume(created.state, { ...context, userId: "user-attacker" }, "oauth-wrong-user"), null);
     assert.ok(await service.consume(created.state, context, "oauth-correct-user"));
