@@ -324,15 +324,29 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     const token = newOpaqueToken();
     const now = new Date();
     const expiresAt = new Date(now.getTime() + config.SESSION_TTL_HOURS * 60 * 60 * 1000);
-    await db.collection("sessions").insertOne({
-      userId: String(user._id),
-      tokenHash: hashToken(token),
-      createdAt: now,
-      expiresAt,
-      userAgent: String(request.headers["user-agent"] ?? "unknown").slice(0, 256),
-      ipHash: hashToken(request.ip || "unknown"),
-    });
-    await writeAudit(db, request, String(user._id), "auth.session.created", "session", "success");
+    const session = db.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await db.collection("sessions").insertOne({
+          userId: String(user._id),
+          tokenHash: hashToken(token),
+          createdAt: now,
+          expiresAt,
+          userAgent: String(request.headers["user-agent"] ?? "unknown").slice(0, 256),
+          ipHash: hashToken(request.ip || "unknown"),
+        }, { session });
+        await appendAuditEventInTransaction(db, {
+          actorUserId: String(user._id),
+          action: "auth.session.created",
+          targetType: "session",
+          targetId: String(user._id),
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } finally {
+      await session.endSession();
+    }
     setSessionCookies(reply, token);
     return reply.send({ ...(config.NODE_ENV === "production" ? {} : { accessToken: token }), tokenType: config.NODE_ENV === "production" ? "Cookie" : "Bearer", expiresAt: expiresAt.toISOString(), user: { id: String(user._id), email, displayName: user.displayName, platformRole: user.platformRole ?? null } });
   });
@@ -419,9 +433,31 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     if (!resolved) return unauthorized(reply);
     const { sessionId } = request.params as { sessionId: string };
     if (!ObjectId.isValid(sessionId)) return reply.code(400).send({ error: "INVALID_SESSION_ID" });
-    const result = await db.collection("sessions").updateOne({ _id: new ObjectId(sessionId), userId: resolved.principal.userId, revokedAt: { $exists: false } }, { $set: { revokedAt: new Date(), revokeReason: "user_revoked" } });
-    if (!result.matchedCount) return reply.code(404).send({ error: "SESSION_NOT_FOUND" });
-    await writeAudit(db, request, resolved.principal.userId, "auth.session.revoked", "session", "success", sessionId);
+    const revokedAt = new Date();
+    const session = db.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const result = await db.collection("sessions").updateOne(
+          { _id: new ObjectId(sessionId), userId: resolved.principal.userId, revokedAt: { $exists: false } },
+          { $set: { revokedAt, revokeReason: "user_revoked" } },
+          { session },
+        );
+        if (!result.matchedCount) throw new Error("SESSION_NOT_FOUND");
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "auth.session.revoked",
+          targetType: "session",
+          targetId: sessionId,
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "SESSION_NOT_FOUND") return reply.code(404).send({ error: error.message });
+      throw error;
+    } finally {
+      await session.endSession();
+    }
     return reply.code(204).send();
   });
   app.post("/v1/auth/refresh", async (request, reply) => {
@@ -430,33 +466,41 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     const token = newOpaqueToken();
     const now = new Date();
     const expiresAt = new Date(now.getTime() + config.SESSION_TTL_HOURS * 60 * 60 * 1000);
-    const sessions = db.collection("sessions");
-    const newSession = await sessions.insertOne({
-      userId: resolved.principal.userId,
-      tokenHash: hashToken(token),
-      createdAt: now,
-      expiresAt,
-      userAgent: String(request.headers["user-agent"] ?? "unknown").slice(0, 256),
-      ipHash: hashToken(request.ip || "unknown"),
-      rotatedFromSessionId: String(resolved.sessionId),
-    });
-    const rotated = await sessions.updateOne(
-      { _id: resolved.sessionId, revokedAt: { $exists: false }, expiresAt: { $gt: now } },
-      { $set: { revokedAt: now, rotatedAt: now, rotatedToSessionId: String(newSession.insertedId) } },
-    );
-    if (rotated.modifiedCount !== 1) {
-      await sessions.deleteOne({ _id: newSession.insertedId });
-      return unauthorized(reply);
-    }
+    const session = db.client.startSession();
+    let newSessionId = "";
     try {
-      await writeAudit(db, request, resolved.principal.userId, "auth.session.rotated", "session", "success", String(resolved.sessionId));
+      await session.withTransaction(async () => {
+        const newSession = await db.collection("sessions").insertOne({
+          userId: resolved.principal.userId,
+          tokenHash: hashToken(token),
+          createdAt: now,
+          expiresAt,
+          userAgent: String(request.headers["user-agent"] ?? "unknown").slice(0, 256),
+          ipHash: hashToken(request.ip || "unknown"),
+          rotatedFromSessionId: String(resolved.sessionId),
+        }, { session });
+        newSessionId = String(newSession.insertedId);
+        const rotated = await db.collection("sessions").updateOne(
+          { _id: resolved.sessionId, revokedAt: { $exists: false }, expiresAt: { $gt: now } },
+          { $set: { revokedAt: now, rotatedAt: now, rotatedToSessionId: newSessionId } },
+          { session },
+        );
+        if (rotated.modifiedCount !== 1) throw new Error("SESSION_NOT_ACTIVE");
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "auth.session.rotated",
+          targetType: "session",
+          targetId: String(resolved.sessionId),
+          outcome: "success",
+          correlationId: request.id,
+          metadata: { rotatedToSessionId: newSessionId },
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
     } catch (error) {
-      await sessions.deleteOne({ _id: newSession.insertedId });
-      await sessions.updateOne(
-        { _id: resolved.sessionId, rotatedToSessionId: String(newSession.insertedId) },
-        { $unset: { revokedAt: "", rotatedAt: "", rotatedToSessionId: "" } },
-      );
+      if (error instanceof Error && error.message === "SESSION_NOT_ACTIVE") return unauthorized(reply);
       throw error;
+    } finally {
+      await session.endSession();
     }
     setSessionCookies(reply, token);
     return reply.send({ ...(config.NODE_ENV === "production" ? {} : { accessToken: token }), tokenType: config.NODE_ENV === "production" ? "Cookie" : "Bearer", expiresAt: expiresAt.toISOString() });
