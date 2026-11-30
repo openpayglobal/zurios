@@ -53,3 +53,20 @@ test("database rate limiter retries a concurrent unique-key creation race", asyn
   assert.equal(calls, 2);
   await app.close();
 });
+
+test("bootstrap and privileged MFA reset use strict rate budgets", async () => {
+  for (const path of ["/v1/platform/bootstrap", "/v1/auth/register-platform-admin", "/v1/auth/mfa/reset"]) {
+    const db = {
+      collection: () => ({
+        findOneAndUpdate: async () => ({ _id: "opaque", count: 4, expiresAt: new Date() }),
+      }),
+    } as unknown as Db;
+    const app = Fastify({ logger: false });
+    registerDatabaseRateLimit(app, db);
+    app.post(path, async () => ({ ok: true }));
+    const response = await app.inject({ method: "POST", url: path });
+    assert.equal(response.statusCode, 429, path);
+    assert.equal(response.headers["x-ratelimit-limit"], "3", path);
+    await app.close();
+  }
+});
