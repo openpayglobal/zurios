@@ -197,8 +197,13 @@ test("invitation acceptance and password login use active tenant membership", {s
   const verifiedPlatformLogin=await verifyMfaLogin(db,cfg,platformLogin.challengeToken,platformMfaConfirmation.recoveryCodes[0]!);
   if(!("workspaceSelectionRequired" in verifiedPlatformLogin)||!verifiedPlatformLogin.workspaceSelectionRequired)throw new Error("Expected workspace selection after MFA");
   const platformLoginSession=await selectWorkspace(db,cfg,verifiedPlatformLogin.selectionToken,"platform");
+  const platformMeBeforeStepUp=await app.inject({method:"GET",url:"/auth/me",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
+  assert.equal(platformMeBeforeStepUp.statusCode,200,platformMeBeforeStepUp.body);
   const platformStepUp=await app.inject({method:"POST",url:"/auth/mfa/step-up",headers:{authorization:"Bearer "+platformLoginSession.accessToken},payload:{password:newPassword,code:platformMfaConfirmation.recoveryCodes[1]!}});
-  assert.equal(platformStepUp.statusCode,200,platformStepUp.body);
+  if(platformStepUp.statusCode!==200){
+    const failedStepUp=await db.collection("audit_events").find({tenantId:"platform",action:"auth.mfa.step_up.failed"}).sort({occurredAt:-1}).limit(1).next();
+    throw new Error(`Platform MFA step-up failed: status=${platformStepUp.statusCode} body=${platformStepUp.body} auditReason=${JSON.stringify(failedStepUp?.metadata??null)}`);
+  }
   const platformMe=await app.inject({method:"GET",url:"/auth/me",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
   assert.equal(platformMe.statusCode,200);
   assert.equal(platformMe.json().principal.tenantId,"platform");
