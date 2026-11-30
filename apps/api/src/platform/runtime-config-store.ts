@@ -95,3 +95,15 @@ export function toAdminRuntimeConfig(runtime: PlatformRuntimeConfig): AdminRunti
   const { privateSettings: _privateSettings, ...safe } = runtime;
   return safe;
 }
+
+/** Public browser bootstrap projection. Approved origins are public routing metadata, not secrets. */
+export type PublicRuntimeConfig = Pick<PlatformRuntimeConfig, "revision" | "allowedOrigins" | "apiOrigins" | "publicSettings">;
+
+export function toPublicRuntimeConfig(runtime: PlatformRuntimeConfig): PublicRuntimeConfig {
+  return {
+    revision: runtime.revision,
+    allowedOrigins: [...runtime.allowedOrigins],
+    apiOrigins: { ...runtime.apiOrigins },
+    publicSettings: { ...runtime.publicSettings },
+  };
+}
