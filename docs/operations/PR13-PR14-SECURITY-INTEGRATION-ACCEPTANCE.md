@@ -182,3 +182,10 @@ A follow-up source inspection of the current PR #18 integration candidate confir
 - Meta integration tests now import chain verification from `audit-service.ts`, matching the PR #18 split between authorization/signing primitives and chain/archive lifecycle services.
 
 This addresses the earlier concern that the current candidate might append signed events without predecessor-linked chain continuity. It does **not** remove the required combined regression gate: run concurrent append/rollback/tamper/key-rotation/backfill/archive tests on the latest exact commit, then review the full PR #13/14 diff to ensure no security-only file or behavior was lost.
+
+
+### Latest changed-path inventory recheck — 30 November 2026
+
+The current GitHub changed-file lists now report PR #13 = 54 paths and PR #14 = 122 paths, with 53 paths shared and only one PR #13-only path: `apps/mebumip-api/src/audit-service.ts`. That path is present in PR #14's changed-file set and in the PR #18 candidate tree. All 54 PR #13 changed paths are present in the PR #18 candidate tree. This supersedes the historical 15-path PR #13-only count recorded earlier in this document; that count described an older branch snapshot.
+
+This is a path-coverage check, not proof that all overlapping file contents are semantically identical. The current PR #18 candidate has the transactional predecessor-linked audit append and the audit-service verification/backfill/archive functions. The remaining gate is to run the exact-head concurrency, rollback, tamper, key-rotation, legacy backfill and archive tests and review the overlapping auth/CSRF/MFA/core-platform behavior before any merge.
