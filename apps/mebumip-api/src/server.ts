@@ -65,14 +65,14 @@ async function initializeDatabase(request: FastifyRequest): Promise<void> {
   if (databaseInitialization) return databaseInitialization;
 
   databaseInitialization = (async () => {
-    let runtime = null;
-    if (process.env.VERCEL === "1") {
-      const requestOidcToken = request.headers["x-vercel-oidc-token"];
-      runtime = await getMacRuntimeConfig(
+    const requestOidcToken = request.headers["x-vercel-oidc-token"];
+    const runtime = process.env.VERCEL === "1"
+      ? await getMacRuntimeConfig(
         false,
         typeof requestOidcToken === "string" ? requestOidcToken : undefined,
-      );
-      if (runtime) {
+      )
+      : null;
+    if (runtime) {
         allowedOriginsCache = runtime.allowedOrigins;
         corsOrigins.splice(0, corsOrigins.length, ...runtime.allowedOrigins);
         allowedOriginsCacheAt = Date.now();
@@ -165,6 +165,29 @@ await app.register(cors, {
   exposedHeaders: ["X-Audit-Archive-SHA256", "X-Audit-Archive-Object-Key", "X-Audit-Archive-Status"],
 });
 
+app.addHook("onRequest", async (request, reply) => {
+  if (request.url.startsWith("/health/live")) return;
+  try {
+    await initializeDatabase(request);
+  } catch (error) {
+    request.log.error(
+      { code: error instanceof Error ? error.name : "UNKNOWN" },
+      "MAC database bootstrap or MongoDB readiness failed",
+    );
+    if (process.env.VERCEL_ENV === "production") {
+      applyMacRuntimeSecrets({});
+      await closeDatabase().catch((closeError) => {
+        request.log.error({ err: closeError }, "Failed to close revoked Production database connection");
+      });
+    }
+    const reason = process.env.VERCEL_ENV === "production"
+      ? "mac_runtime_unavailable"
+      : "database_unavailable";
+    return reply.code(503).send({ status: "not_ready", reason });
+  }
+});
+
+
 app.get("/health/live", async () => ({
   status: "ok",
   service: "zuri-mebumip-api",
@@ -196,28 +219,6 @@ app.get("/health/ready", async (_request, reply) => {
 // initialization. Bootstrap/refresh MAC before any route or rate-limit handler
 // can touch MongoDB. A failed Production refresh fails closed and can retry on
 // the next request after MAC recovers.
-app.addHook("onRequest", async (request, reply) => {
-  if (request.url.startsWith("/health/live")) return;
-  try {
-    await initializeDatabase(request);
-  } catch (error) {
-    request.log.error(
-      { code: error instanceof Error ? error.name : "UNKNOWN" },
-      "MAC database bootstrap or MongoDB readiness failed",
-    );
-    if (process.env.VERCEL_ENV === "production") {
-      applyMacRuntimeSecrets({});
-      await closeDatabase().catch((closeError) => {
-        request.log.error({ err: closeError }, "Failed to close revoked Production database connection");
-      });
-    }
-    const reason = process.env.VERCEL_ENV === "production"
-      ? "mac_runtime_unavailable"
-      : "database_unavailable";
-    return reply.code(503).send({ status: "not_ready", reason });
-  }
-});
-
 // Register all handlers against the lazy Db proxy. The onRequest hook above
 // guarantees a validated connection before these handlers execute.
 registerDatabaseRateLimit(app, lazyDatabase);
