@@ -43,6 +43,7 @@ export function registerCustomerWorkflowRoutes(app: FastifyInstance, db: Db): vo
     const safeConnections = connections.map((item) => ({
       id: String(item.connectionId ?? item._id),
       provider: String(item.provider ?? "meta"),
+      providerUserName: typeof item.providerUserName === "string" ? item.providerUserName : null,
       status: String(item.status ?? "pending"),
       connectedAt: item.createdAt ?? null,
       expiresAt: item.expiresAt ?? null,
