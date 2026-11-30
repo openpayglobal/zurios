@@ -246,7 +246,16 @@ test("invitation acceptance and password login use active tenant membership", {s
   assert.equal(oldPlatformMe.statusCode,401);
   const routeLogin=await app.inject({method:"POST",url:"/auth/login",payload:{email:"auth@example.test",password:newPassword,tenantSlug:tenant.slug}});
   assert.equal(routeLogin.statusCode,200);
-  const routeBody=routeLogin.json() as {accessToken:string;sessionId:string};
+  const routeLoginChallenge=routeLogin.json() as {mfaRequired:boolean;challengeToken:string};
+  assert.equal(routeLoginChallenge.mfaRequired,true);
+  assert.ok(routeLoginChallenge.challengeToken);
+  const routeMfaVerify=await app.inject({method:"POST",url:"/auth/mfa/verify",payload:{
+    challengeToken:routeLoginChallenge.challengeToken,
+    code:platformMfaConfirmation.recoveryCodes[2]!,
+  }});
+  assert.equal(routeMfaVerify.statusCode,200,routeMfaVerify.body);
+  const routeBody=routeMfaVerify.json() as {accessToken:string;sessionId:string};
+  assert.ok(routeBody.accessToken);
   const me=await app.inject({method:"GET",url:"/auth/me",headers:{authorization:"Bearer "+routeBody.accessToken}});
   assert.equal(me.statusCode,200);
   assert.equal(me.json().principal.userId,user.userId);
