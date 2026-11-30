@@ -148,6 +148,15 @@ const macRuntimeSecretSchema = z.object({
   AUDIT_SIGNING_KEY: z.string().min(32).optional(),
   AUDIT_SIGNING_KEYRING: z.string().max(16384).optional(),
   AUDIT_SIGNING_ACTIVE_KEY_ID: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).optional(),
+  META_APP_ID: z.string().regex(/^\\d{6,32}$/).optional(),
+  META_APP_SECRET: z.string().min(32).optional(),
+  META_REDIRECT_URI: z.string().url().optional(),
+  META_WEBHOOK_VERIFY_TOKEN: z.string().min(32).optional(),
+  META_GRAPH_API_VERSION: z.string().regex(/^v\\d+\\.\\d+$/).optional(),
+  META_LOGIN_CONFIG_ID: z.string().regex(/^[A-Za-z0-9_-]{4,128}$/).optional(),
+  META_MARKETING_API_VERSION: z.string().regex(/^v\\d+\\.\\d+$/).optional(),
+  META_TOKEN_ENCRYPTION_KEYRING: z.string().max(16384).optional(),
+  META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).optional(),
 }).superRefine((value, context) => {
   if (Boolean(value.RESEND_API_KEY) !== Boolean(value.MAIL_FROM)) {
     context.addIssue({ code:z.ZodIssueCode.custom,path:["RESEND_API_KEY"],message:"MAC must deliver RESEND_API_KEY and MAIL_FROM together" });
@@ -188,12 +197,56 @@ const macRuntimeSecretSchema = z.object({
   } else if (value.AUDIT_SIGNING_ACTIVE_KEY_ID) {
     context.addIssue({code:z.ZodIssueCode.custom,path:["AUDIT_SIGNING_ACTIVE_KEY_ID"],message:"Audit active key ID requires a key ring"});
   }
+  if (value.META_TOKEN_ENCRYPTION_KEYRING) {
+    try {
+      const ring: unknown = JSON.parse(value.META_TOKEN_ENCRYPTION_KEYRING);
+      if (!ring || typeof ring !== "object" || Array.isArray(ring)) throw new Error("Meta token key ring must be an object");
+      const keys = ring as Record<string, unknown>;
+      if (Object.keys(keys).length < 1 || Object.keys(keys).length > 20) throw new Error("Meta token key ring must contain 1–20 keys");
+      for (const [id, key] of Object.entries(keys)) {
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof key !== "string" || !/^[a-fA-F0-9]{64}$/.test(key)) throw new Error("Invalid Meta token key-ring entry");
+      }
+      if (!value.META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID || value.META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID === "legacy" || !Object.prototype.hasOwnProperty.call(keys, value.META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID)) throw new Error("Meta token active key ID must identify a non-legacy key");
+      const protectedKeys = new Set<string>();
+      if (value.MFA_ENCRYPTION_KEY) protectedKeys.add(value.MFA_ENCRYPTION_KEY.toLowerCase());
+      if (value.MFA_ENCRYPTION_KEYRING) {
+        const mfaRing = JSON.parse(value.MFA_ENCRYPTION_KEYRING) as Record<string, unknown>;
+        for (const key of Object.values(mfaRing)) if (typeof key === "string") protectedKeys.add(key.toLowerCase());
+      }
+      if (value.AUDIT_SIGNING_KEY) protectedKeys.add(Buffer.from(value.AUDIT_SIGNING_KEY).toString("hex"));
+      if (value.AUDIT_SIGNING_KEYRING) {
+        const auditRing = JSON.parse(value.AUDIT_SIGNING_KEYRING) as Record<string, unknown>;
+        for (const key of Object.values(auditRing)) if (typeof key === "string") protectedKeys.add(key.toLowerCase());
+      }
+      for (const key of Object.values(keys)) if (typeof key === "string" && protectedKeys.has(key.toLowerCase())) throw new Error("Meta token keys must be distinct from MFA and audit signing keys");
+    } catch (error) {
+      context.addIssue({ code:z.ZodIssueCode.custom, path:["META_TOKEN_ENCRYPTION_KEYRING"], message:error instanceof Error?error.message:"Invalid Meta token key ring" });
+    }
+  } else if (value.META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID) {
+    context.addIssue({ code:z.ZodIssueCode.custom, path:["META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID"], message:"Meta token active key ID requires a key ring" });
+  }
+  const hasMetaConfig = Boolean(value.META_APP_ID || value.META_APP_SECRET || value.META_REDIRECT_URI || value.META_WEBHOOK_VERIFY_TOKEN || value.META_LOGIN_CONFIG_ID || value.META_TOKEN_ENCRYPTION_KEYRING || value.META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID);
+  if (hasMetaConfig && (!value.META_APP_ID || !value.META_APP_SECRET || !value.META_REDIRECT_URI || !value.META_GRAPH_API_VERSION || !value.META_TOKEN_ENCRYPTION_KEYRING || !value.META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID)) {
+    context.addIssue({ code:z.ZodIssueCode.custom, path:["META_APP_ID"], message:"A Meta app requires app ID/secret, redirect URI, explicit Graph API version and dedicated token key ring" });
+  }
+  if (value.META_REDIRECT_URI) {
+    const redirect = new URL(value.META_REDIRECT_URI);
+    const localhost = ["localhost", "127.0.0.1", "[::1]"].includes(redirect.hostname);
+    if (redirect.username || redirect.password || redirect.hash || (redirect.protocol !== "https:" && (!localhost || config.NODE_ENV === "production"))) {
+      context.addIssue({ code:z.ZodIssueCode.custom, path:["META_REDIRECT_URI"], message:"Meta OAuth redirect URI must use HTTPS; HTTP is allowed only for non-production localhost" });
+    }
+  }
+  if (value.META_APP_ID && config.SESSION_COOKIE_SAME_SITE === "Strict") {
+    context.addIssue({ code:z.ZodIssueCode.custom, path:["META_APP_ID"], message:"Meta OAuth requires a top-level callback-compatible SameSite cookie policy" });
+  }
 });
 
 const macSecretEnvironmentKeys = [
   "RESEND_API_KEY","MAIL_FROM","MFA_ENCRYPTION_KEY","MFA_ENCRYPTION_KEYRING",
   "MFA_ENCRYPTION_ACTIVE_KEY_ID","AUDIT_SIGNING_KEY","AUDIT_SIGNING_KEYRING",
-  "AUDIT_SIGNING_ACTIVE_KEY_ID",
+  "AUDIT_SIGNING_ACTIVE_KEY_ID","META_APP_ID","META_APP_SECRET","META_REDIRECT_URI",
+  "META_WEBHOOK_VERIFY_TOKEN","META_GRAPH_API_VERSION","META_LOGIN_CONFIG_ID",
+  "META_MARKETING_API_VERSION","META_TOKEN_ENCRYPTION_KEYRING","META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID",
 ] as const;
 
 /**
@@ -212,6 +265,15 @@ export function applyMacRuntimeSecrets(secrets: Record<string, string>): void {
     AUDIT_SIGNING_KEY: secrets["mebumip-audit-signing-key"],
     AUDIT_SIGNING_KEYRING: secrets["audit-signing-keyring"],
     AUDIT_SIGNING_ACTIVE_KEY_ID: secrets["audit-signing-active-key-id"],
+    META_APP_ID: secrets["meta-app-id"],
+    META_APP_SECRET: secrets["meta-app-secret"],
+    META_REDIRECT_URI: secrets["meta-redirect-uri"],
+    META_WEBHOOK_VERIFY_TOKEN: secrets["meta-webhook-verify-token"],
+    META_GRAPH_API_VERSION: secrets["meta-graph-api-version"],
+    META_LOGIN_CONFIG_ID: secrets["meta-login-config-id"],
+    META_MARKETING_API_VERSION: secrets["meta-marketing-api-version"],
+    META_TOKEN_ENCRYPTION_KEYRING: secrets["meta-token-encryption-keyring"],
+    META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID: secrets["meta-token-encryption-active-key-id"],
   });
   Object.assign(config, next);
   for (const key of macSecretEnvironmentKeys) {
