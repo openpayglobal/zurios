@@ -34,7 +34,7 @@ test("invitation acceptance and password login use active tenant membership", {s
   await setTenantStatus(db,futureTenant.tenantId,"active","test");
   const futureMembership=await createMembership(db,futureTenant.tenantId,"test",{userId:user.userId});
   await db.collection("memberships").updateOne({membershipId:futureMembership.membershipId},{$set:{validFrom:new Date(Date.now()+60_000)}});
-  const platformGrant={grantId:"pog-"+randomUUID(),userId:user.userId,permissionKeys:["platform.tenants.read","platform.tenants.provision"],status:"active",reason:"Integration test platform operator access grant",createdBy:"test",createdAt:new Date(),updatedAt:new Date(),validFrom:new Date()};
+  const platformGrant={grantId:"pog-"+randomUUID(),userId:user.userId,permissionKeys:["platform.tenants.read","platform.tenants.provision","platform.access-requests.review"],status:"active",reason:"Integration test platform operator access grant",createdBy:"test",createdAt:new Date(),updatedAt:new Date(),validFrom:new Date()};
   await db.collection("platform_operator_grants").insertOne(platformGrant);
   const cfg={issuer:"https://identity.example.test",audience:"zuri-api-test",jwtSecret:randomBytes(32).toString("base64url"),accessTokenTtlSeconds:900,sessionTtlSeconds:3600,mfaEncryptionKey:randomBytes(32).toString("base64"),accessRequestsEnabled:true,accessRequestsPrivacyNoticeUrl:"https://example.test/privacy"};
   const workspaceLogin=await login(db,cfg,{email:"AUTH@example.test",password,ipHash:"integration"});
