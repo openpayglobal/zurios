@@ -410,3 +410,35 @@ Verified the exact branch-scoped `VITE_DEMO_PASSWORD` against the three stored A
 - Atlas network access still includes `0.0.0.0/0`; DB users include an atlasAdmin principal, two Preview read/write principals scoped to `zuri_os`, one `zuri_os` runtime principal and one demo runtime principal. No rules or users were changed because Vercel egress and active credential use have not been verified. The broad access rule must be removed only after a safe connectivity plan is proven.
 - Latest PR head is `38f40f22ca00cc171f6542240753b956b53940a7`; its documentation CI/CodeQL checks are pending. Vercel deployment checks on the preceding source checkpoint continue to fail with `build-rate-limit` for all four projects. Runtime logs, environment inventory and firewall/security review access return 403.
 - Full findings and exact evidence are in `docs/security/PROJECT-WIDE-AUDIT-2026-11.md`. Production remains unaccepted.
+
+
+## 30 November 2026 — customer workflow and Meta foundation update
+
+This entry supersedes earlier Phase 1 notes where customer onboarding and Meta OAuth were listed as wholly unimplemented.
+
+### Phase 1 / customer journey source implementation
+
+- Customer workspace navigation and `CustomerWorkspace.tsx` are now wired into the MeBuMIP app.
+- Authenticated users receive only active tenant memberships; multiple memberships require explicit workspace selection.
+- The onboarding API returns tenant-scoped checklist/profile/member/provider-readiness data. Business profile updates are strict-schema validated and transactionally audited.
+- The customer UI supports member listing and MFA-step-up-protected team invitations using the existing tenant invitation lifecycle.
+- The customer workspace and Meta connection endpoints are source-implemented on PR #18. The Meta connect action remains disabled until MAC reports complete provider configuration.
+
+### Objective A — Meta provider foundation (not objective completion)
+
+- Added explicit-version Graph API transport, app-secret proof, bounded safe GET retries, token redaction, same-origin pagination and provider error normalization.
+- Added tenant/user/session/redirect/scope-bound single-use OAuth state.
+- Added dedicated AES-256-GCM Meta token encryption with tenant/connection associated data and key rotation.
+- Added audited Meta connection creation/list/disconnect and tenant-scoped Facebook Page / linked Instagram Business account discovery.
+- Added MAC-delivered Meta app configuration and a dedicated token keyring that cannot reuse MFA or audit-signing key material.
+- Added MongoDB indexes, OpenAPI contracts, configuration tests, Meta route tests and integration tests.
+
+### Still outstanding / explicitly blocked
+
+- Meta Business Portfolio and developer app creation/verification, provider credentials, production redirect-domain verification, App Review and Tech Provider approvals.
+- Real webhook verification, durable inbox/deduplication/replay, publishing, inbox/comments, insights and permission-grant reconciliation.
+- Advertising (Objective B / Phase 3), WhatsApp (Objective C / Phase 4), multi-business SaaS (Objective D / Phase 5) and external software integration (Objective E / Phase 6).
+- Independent Production KMS/HSM/key custody acceptance, verified email delivery, immutable external audit archive and restore drill.
+- Exact-head CI after the current Meta/customer-workflow merge and deployment/runtime smoke tests.
+
+**Verification state:** implementation is present in PR #18 source. Do not mark the Meta foundation, Phase 1, any objective, or Production readiness complete until the latest exact commit passes CI/CodeQL and the external prerequisites and deployment gates are verified.
