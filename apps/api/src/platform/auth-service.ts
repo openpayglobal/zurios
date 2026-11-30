@@ -319,7 +319,9 @@ export async function selectWorkspace(db:Db,config:AuthConfig,selectionToken:str
   {$set:{usedAt:new Date()}}
  );
  if(!consumed.modifiedCount)throw new Error("WORKSPACE_SELECTION_REPLAYED");
- return tenantId==="platform"?completePlatformLogin(db,config,userId):completeLogin(db,config,{userId,tenantId,membershipId:membership.membershipId});
+ if (tenantId === "platform") return completePlatformLogin(db, config, userId);
+ if (!membershipId) throw new Error("WORKSPACE_ACCESS_DENIED");
+ return completeLogin(db, config, { userId, tenantId, membershipId });
 }
 
 export async function switchWorkspace(db:Db,config:AuthConfig,current:{userId:string;tenantId:string;membershipId:string;sessionId:string},targetTenantId:string){
@@ -333,7 +335,8 @@ export async function switchWorkspace(db:Db,config:AuthConfig,current:{userId:st
   const [tenant,activeMembership]=await Promise.all([c.tenants.findOne({tenantId:targetTenantId,status:"active"}),c.memberships.findOne({tenantId:targetTenantId,userId:current.userId,status:"active",...activeMembershipWindow(now)})]);
   if(!tenant||!activeMembership)throw new Error("WORKSPACE_ACCESS_DENIED");
   membershipId=activeMembership.membershipId;
-  next=await completeLogin(db,config,{userId:current.userId,tenantId:targetTenantId,membershipId:membership.membershipId},null);
+  if (!membershipId) throw new Error("WORKSPACE_ACCESS_DENIED");
+  next=await completeLogin(db,config,{userId:current.userId,tenantId:targetTenantId,membershipId},null);
  }
  const revoked=await c.sessions.updateOne(
   {tenantId:current.tenantId,sessionId:current.sessionId,userId:current.userId,revokedAt:{$exists:false},expiresAt:{$gt:new Date()}},
