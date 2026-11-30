@@ -176,7 +176,7 @@ let cachedUntil = 0;
 let inFlight: Promise<MacRuntimeConfig | null> | null = null;
 
 export async function getMacRuntimeConfig(forceRefresh = false, oidcToken?: string): Promise<MacRuntimeConfig | null> {
-  if (!process.env.VERCEL) return null;
+  if (!process.env.VERCEL && !process.env.VERCEL_ENV && !oidcToken) return null;
   if (!forceRefresh && cached && Date.now() < cachedUntil) return cached;
   if (inFlight) return inFlight;
 
