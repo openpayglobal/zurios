@@ -9,9 +9,9 @@ const POLICIES = [
   { match: (path: string) => path === "/v1/auth/step-up" || path === "/v1/auth/mfa/enable" || path === "/v1/auth/mfa/verify" || path === "/v1/auth/mfa/disable", limit: 8, windowMs: 5 * 60_000 },
   { match: (path: string) => path === "/v1/auth/mfa/setup", limit: 5, windowMs: 60 * 60_000 },
   { match: (path: string) => path === "/v1/meta/oauth/callback", limit: 12, windowMs: 15 * 60_000 },
-  { match: (path: string) => /\\/meta\\/oauth\\/start$/.test(path), limit: 6, windowMs: 15 * 60_000 },
-  { match: (path: string) => /\\/meta\\/connections\\/[^/]+\\/assets\\/discover$/.test(path), limit: 8, windowMs: 5 * 60_000 },
-  { match: (path: string) => /\\/meta\\/connections\\/[^/]+$/.test(path), limit: 8, windowMs: 5 * 60_000 },
+  { match: (path: string) => /\/meta\/oauth\/start$/.test(path), limit: 6, windowMs: 15 * 60_000 },
+  { match: (path: string) => /\/meta\/connections\/[^/]+\/assets\/discover$/.test(path), limit: 8, windowMs: 5 * 60_000 },
+  { match: (path: string) => /\/meta\/connections\/[^/]+$/.test(path), limit: 8, windowMs: 5 * 60_000 },
   { match: (path: string) => path.startsWith("/v1/"), limit: 180, windowMs: 60_000 },
 ] as const;
 
