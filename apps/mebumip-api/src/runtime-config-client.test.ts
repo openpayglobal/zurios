@@ -70,6 +70,8 @@ test("MAC database bootstrap accepts only credentialed TLS MongoDB Atlas SRV URI
     "mongodb+srv://user:password@attacker.example/zuri_mebumip",
     "mongodb+srv://cluster0.vvayaqf.mongodb.net/zuri_mebumip",
     "mongodb+srv://user:password@cluster0.vvayaqf.mongodb.net/zuri_mebumip?tls=false",
+    "mongodb+srv://user:password@cluster0.vvayaqf.mongodb.net/zuri_mebumip?TLS=FALSE",
+    "mongodb+srv://user:password@cluster0.vvayaqf.mongodb.net/zuri_mebumip?Ssl=False",
     "mongodb+srv://user:password@cluster0.vvayaqf.mongodb.net/zuri_mebumip#fragment",
   ]) assert.throws(() => validateMacRuntimeMongoUri(invalid), /MAC_MONGODB_URI_INVALID/);
 });
