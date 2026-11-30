@@ -804,7 +804,7 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
                   $filter: {
                     input: { $ifNull: ["$mfaRecoveryCodeHashes", []] },
                     as: "recoveryHash",
-                    cond: { $ne: ["$recoveryHash", recoveryHash] },
+                    cond: { $ne: ["$$recoveryHash", recoveryHash] },
                   },
                 },
               },
