@@ -44,7 +44,7 @@ export function registerCustomerWorkflowRoutes(app: FastifyInstance, db: Db): vo
       id: String(item.connectionId ?? item._id),
       provider: String(item.provider ?? "meta"),
       status: String(item.status ?? "pending"),
-      connectedAt: item.connectedAt ?? null,
+      connectedAt: item.createdAt ?? null,
       expiresAt: item.expiresAt ?? null,
       scopes: Array.isArray(item.grantedScopes) ? item.grantedScopes : [],
     }));
