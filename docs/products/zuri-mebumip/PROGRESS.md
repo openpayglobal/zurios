@@ -398,3 +398,15 @@ Verified the exact branch-scoped `VITE_DEMO_PASSWORD` against the three stored A
 - Latest branch head `66541dda68b2ce6b7019989dbed2af7fc99cba7a` passed push CI run `46346705400` and PR CI run `46346699256`; both completed OpenAPI validation, route drift, docs mirrors, lint, typecheck, tests and build.
 - All four Vercel checks on the latest branch head are blocked by `build-rate-limit`. The last checkpoint with all four Vercel deployment checks green is `d30c414c2d3a6480ac41dc237374dcf05e671ed2`.
 - Runtime log access remains 403 Forbidden, so deployed health/readiness and authenticated flows are not accepted. See `docs/security/PROJECT-WIDE-AUDIT-2026-11.md` for the current evidence and remaining gates.
+
+
+### 30 November 2026 — dependency, CI and infrastructure audit continuation
+
+- Remediated GHSA-mrhx-c7xc-m3w5 across all three direct Zod consumers: Zuri API, MeBuMIP API and core-platform now use Zod 4.6.7; both APIs use `@vercel/oidc` 5.0.0. Migrated all one-argument `z.record` schemas, preserved the audit-export nested default, bounded membership/policy/feature-flag/break-glass collections and added regression tests.
+- Root `pnpm-lock.yaml` is now committed as `194161b9bcb8bdf5327d7af2136cc769153e6b62`. Exact-commit CI workflow-dispatch run `46349299034` passed frozen install, high/critical dependency audit, both OpenAPI checks, route drift, docs mirror, lint, typecheck, tests and build.
+- Source integration commit `11d3dd3d203669e0350be41b50f3540c350a3ad3` passed push CI `46349169972`, PR CI `46349175285` and CodeQL `46349170033`.
+- Added weekly Dependabot updates, CodeQL JavaScript/TypeScript `security-extended` analysis, immutable action/image pins and a CODEOWNERS file. GitHub still reports `main`, the integration branch and the working branch as unprotected, so code-owner approval is not yet enforced.
+- Read-only Atlas audit: the only cluster is FREE `Cluster0` (AWS EU_WEST_3, MongoDB 8.0.39). Database inventory contains `zuri_demo` but no `zuri_os` or `zuri_mebumip`; the demo DB has 3 users, 3 memberships, 2 tenants, 0 sessions and one seed run. Atlas reports zero open alerts.
+- Atlas network access still includes `0.0.0.0/0`; DB users include an atlasAdmin principal, two Preview read/write principals scoped to `zuri_os`, one `zuri_os` runtime principal and one demo runtime principal. No rules or users were changed because Vercel egress and active credential use have not been verified. The broad access rule must be removed only after a safe connectivity plan is proven.
+- Latest PR head is `38f40f22ca00cc171f6542240753b956b53940a7`; its documentation CI/CodeQL checks are pending. Vercel deployment checks on the preceding source checkpoint continue to fail with `build-rate-limit` for all four projects. Runtime logs, environment inventory and firewall/security review access return 403.
+- Full findings and exact evidence are in `docs/security/PROJECT-WIDE-AUDIT-2026-11.md`. Production remains unaccepted.
