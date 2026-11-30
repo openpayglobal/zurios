@@ -18,3 +18,12 @@ The sign-in panel includes password recovery request and one-time token reset fl
 
 
 Platform administrator invitations can be accepted by existing signed-in users or used to register a new platform administrator from the one-time email token. MAC invitation creation and revocation require platform-owner authorization and MFA step-up.
+
+
+## API environment isolation
+
+- Local development defaults to `http://localhost:4100`.
+- Production resolves its API origin from the MAC public runtime configuration and accepts it only as an exact HTTPS origin when the current frontend origin is on MAC's approved-origin list.
+- Vercel Preview must set `VITE_MEBUMIP_API_BASE` to its own Preview API deployment origin. If that Preview override is missing, the frontend intentionally fails closed rather than falling back to the Production API.
+- The Vite build exposes only the Vercel deployment environment (`VITE_VERCEL_ENV`); it does not expose the rest of Vercel's system environment variables to browser code.
+- MAC runtime bootstrap fetches are uncached and bounded by a five-second timeout.
