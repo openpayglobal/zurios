@@ -1,6 +1,6 @@
 # Zuri MeBuMIP — Progress Register
 
-**Last updated:** 2026-11-19  
+**Last updated:** 2026-11-30  
 **Product owner:** Blockchain Innovations LTD  
 **Status vocabulary:** Not started · In progress · Blocked · Complete
 
@@ -442,3 +442,23 @@ This entry supersedes earlier Phase 1 notes where customer onboarding and Meta O
 - Exact-head CI after the current Meta/customer-workflow merge and deployment/runtime smoke tests.
 
 **Verification state:** implementation is present in PR #18 source. Do not mark the Meta foundation, Phase 1, any objective, or Production readiness complete until the latest exact commit passes CI/CodeQL and the external prerequisites and deployment gates are verified.
+
+
+## 30 November 2026 — latest verified checkpoint
+
+- Candidate source head: `37a31f889847706314be27711bf7e4756d127360` on PR #18 (draft, unmerged).
+- Exact-head CI [46503402601](https://github.com/openpayglobal/zurios/actions/runs/46503402601) and CodeQL [46503402492](https://github.com/openpayglobal/zurios/actions/runs/46503402492) passed. CI included replica-set startup, both OpenAPI contracts, route drift, docs mirrors, lint, typecheck, tests and build.
+- MeBuMIP API now obtains the Vercel OIDC token in request context, fetches the MAC runtime configuration, validates the MongoDB SRV/TLS URI, lazily connects to the replica set and rotates the connection when MAC publishes a new URI. Production fails closed when MAC secret delivery is blocked; Preview may fall back only to its isolated Preview URI. The API no longer attempts OIDC token retrieval during module initialization.
+- Vercel settings for the MeBuMIP frontend and API now use frozen Corepack/pnpm installation, dependency-aware workspace build commands and exposed system environment variables. The repository package manager is pinned at pnpm 11.28.13.
+- Deployment verification is blocked by the Vercel team daily deployment API quota (over 100 deployments; retry window 24 hours). The recorded MeBuMIP frontend Production deployment is Error from an older pnpm 9.15.4 install attempt (`ERR_INVALID_THIS`); the recorded MeBuMIP API Production deployment is Canceled. The settings/source fixes are committed, but fresh Preview/Production builds are not yet verified.
+- MAC secret delivery still cannot provide the Production database URI until AWS OIDC/STS and the envelope-encryption KMS key are configured. The MeBuMIP API project currently has no environment variables; Preview readiness therefore also needs its isolated database URI or an authorized Preview MAC grant. No real Meta provider credentials are present.
+
+### Phase 1 / launch gates still open
+
+- Trusted email delivery for invitations and password recovery; MFA recovery-code/factor reset and live step-up acceptance.
+- AWS KMS-backed MAC secret vault, key custody/rotation controls, audit immutability and external key-retention archive.
+- Live Vercel OIDC trusted-source acceptance from MeBuMIP API to MAC; Production runtime secret delivery and MongoDB connection rotation smoke test.
+- Production Atlas replica set, restricted network access, backup/PITR and restore drill.
+- MAC/MAD API-connected screen acceptance and tenant-isolation integration tests against deployed infrastructure.
+- Meta Business Portfolio, developer app, provider credentials, redirect-domain verification, App Review and Tech Provider approvals (deferred by owner).
+- Objectives A–E remain planned for Phases 2–6; advertising, WhatsApp, multi-business SaaS and third-party integrations are not complete. Production launch remains **Blocked**.
