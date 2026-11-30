@@ -203,10 +203,14 @@ test("invitation acceptance and password login use active tenant membership", {s
   assert.equal(platformMe.statusCode,200);
   assert.equal(platformMe.json().principal.tenantId,"platform");
   assert.equal(platformMe.json().principal.userId,user.userId);
+  assert.ok(platformMe.json().principal.platformPermissions.includes("platform.tenants.read"));
   assert.ok(await db.collection("tenants").findOne({tenantId:tenant.tenantId,status:"active"}));
   assert.ok(await db.collection("memberships").findOne({tenantId:tenant.tenantId,userId:user.userId,status:"active"}));
+  const steppedUpPlatformSession=await db.collection("sessions").findOne({tenantId:"platform",sessionId:platformLoginSession.sessionId,userId:user.userId});
+  assert.ok(steppedUpPlatformSession?.mfaStepUpAt instanceof Date);
+  assert.ok(steppedUpPlatformSession?.mfaStepUpExpiresAt instanceof Date);
   const macQueue=await app.inject({method:"GET",url:"/platform/admin/access-requests?status=pending",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
-  assert.equal(macQueue.statusCode,200);
+  assert.equal(macQueue.statusCode,200,macQueue.body);
   const queuedAccessRequest=macQueue.json().data.find((item:any)=>item.emailNormalized==="prospective@example.test");
   assert.ok(queuedAccessRequest);
   const membershipsBeforeReview=await db.collection("memberships").countDocuments({userId:user.userId});
