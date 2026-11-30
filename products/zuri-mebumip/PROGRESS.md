@@ -372,3 +372,12 @@ Verified the exact branch-scoped `VITE_DEMO_PASSWORD` against the three stored A
 - Implementation commits: `1ef37a815762de42ca31d72fa89680277b36de34`, `3b0bddc1865116fdbd03ebc96eca64ea43ea5bb8`; request-policy/test commits: `3ce2a6ec7263a0861e2553edd86fd704c910bb1a`, `cc89ed6fb90646cc8eb0112ba2e416f52067d043`.
 - Exact-head push CI run `45388310743` and PR CI run `45388317050` both passed install, Mongo replica-set setup, both OpenAPI validations, route-drift validation, documentation mirror validation, typecheck, tests and build on `cc89ed6fb90646cc8eb0112ba2e416f52067d043`.
 - This verifies source and CI only. Live Vercel deployment and Production MAC/OIDC/AWS acceptance remain blocked by Vercel `build-rate-limit` and unprovisioned Production dependencies.
+
+
+## 29 November 2026 — holistic audit continuation
+
+- Fixed MAC workload owner-ID validation and aligned MeBuMIP runtime CORS with CSRF origin validation.
+- Added a Vercel serverless API handler, dedicated local development entrypoint and lazy MongoDB readiness initialization.
+- Source commit `66c75d9385cd30200bcb83f74fa09df26d553d1d` passed lint, typecheck, tests and build; documentation commit `d30c414c2d3a6480ac41dc237374dcf05e671ed2` passed CI and all four Vercel deployment checks reported success.
+- Deployed runtime health, database connectivity, authentication and MAC secret delivery remain unverified; runtime-log access returned 403. Meta credentials/provider prerequisites remain deferred.
+- See the [project-wide implementation audit](../../docs/security/PROJECT-WIDE-AUDIT-2026-11.md) for complete findings and open gates.
