@@ -54,17 +54,17 @@ The end-user product workflow is separate from MAC and MAD.
 - `apps/api/src/config.ts` defaults `ACCESS_REQUESTS_ENABLED` to `false`; production also requires an approved HTTPS privacy notice URL.
 - `apps/api/src/platform/auth-routes.ts` implements non-enumerating access request intake and membership-safe workspace selection.
 - `apps/web/src/App.tsx` includes a MAC access-request review surface. Review approval explicitly does not provision a tenant or membership.
-- `apps/mebumip-web/src/App.tsx` is currently a platform administration shell. Meta connections and external API integration sections are placeholders; it does not yet provide the end-user business workspace journey.
+- `apps/mebumip-web/src/App.tsx` now includes a Customer workspace navigation surface backed by `CustomerWorkspace.tsx`; the workspace loads active memberships, business onboarding, profile and team data. Meta connection is shown as blocked until MAC has verified provider configuration.
 - `apps/mebumip-api/src/admin.ts` exposes MAC/MAD endpoints. Its platform settings endpoint is read-only and explicitly states runtime configuration is managed outside the deployment secret manager.
-- `apps/mebumip-api/src/auth.ts` implements invited-user registration, login, password recovery, MFA, sessions and membership invitations; there is not yet a complete customer onboarding / Meta OAuth API.
+- `apps/mebumip-api/src/auth.ts`, `customer-workflow.ts`, `tenant-members.ts` and the Meta integration services implement invited-user registration, login, password recovery, MFA, tenant onboarding, business profile, team invitations, tenant-bound Meta OAuth state, encrypted connections and Page/Instagram asset discovery. Live provider activation remains blocked until owner prerequisites are complete.
 
 ### Why users may not see the workflow active
 
 1. PR #15's integration candidate is not the deployed production application.
 2. PR #16 is documentation/architecture only and remains a draft.
 3. Public access requests default to disabled and require an approved privacy notice before production activation.
-4. The MeBuMIP web application currently renders MAC/MAD administration rather than a customer workspace onboarding surface.
-5. Meta connection screens are placeholders because no verified Meta app/portfolio credentials and review prerequisites have been configured.
+4. The customer workspace is now implemented in the PR #18 source branch but is not deployed to a verified production URL.
+5. Meta OAuth and asset-discovery API foundations now exist, but the customer connection action remains disabled until a verified Meta app, portfolio, credentials, callback domain and required review prerequisites are configured.
 6. Vercel deployment checks are blocked by the team deployment-rate limit; therefore source changes have not been deployed and cannot appear in the live UI.
 
 ## 5. Phase alignment
@@ -122,3 +122,15 @@ This is the beginning of the end-user workflow, not completion of all A–E prod
 The MeBuMIP frontend and API now have dedicated Vercel projects, verified project domains and Node 22 settings. The frontend's API fallback points to the verified MeBuMIP API project domain. The API's production CORS default points to the verified frontend domain; development keeps the localhost origin. Preview deployments remain SSO-protected; production deployments are intended to be publicly accessible.
 
 The projects are not live yet. The API requires production MongoDB replica-set, MFA encryption, audit-signing and Resend email configuration before a production deployment can pass startup validation. The customer workflow source is therefore implemented but not yet live for end users.
+
+
+## 30 November 2026 — implementation status superseding the earlier baseline
+
+The earlier section describes the state before the PR #18 customer-workspace and Meta integration work. The current PR #18 branch now contains:
+- CustomerWorkspace UI with active-membership selection, tenant onboarding checklist, business profile editing, team listing and MFA-step-up-protected invitations.
+- Tenant-authorized onboarding APIs with transactionally audited profile changes.
+- Meta Graph API client, OAuth state, token vault, connection lifecycle, Page/Instagram asset discovery and tenant-scoped Meta routes.
+- MAC runtime secret delivery for Meta app credentials and a dedicated provider-token keyring; secret material is not returned by readiness endpoints.
+- OpenAPI paths, MongoDB indexes, unit/integration tests and indexed integration documentation.
+
+This is implemented source, not yet exact-head CI-verified or deployed. No live Meta app or Business Portfolio has been configured; OAuth, webhooks, publishing, advertising, WhatsApp and external integrations must remain clearly marked blocked/planned until their own acceptance gates pass.
