@@ -66,7 +66,11 @@ async function initializeDatabase(request: FastifyRequest): Promise<void> {
 
   databaseInitialization = (async () => {
     const requestOidcToken = request.headers["x-vercel-oidc-token"];
-    const runtime = process.env.VERCEL === "1"
+    const isVercelRuntime = process.env.VERCEL === "1" ||
+      process.env.VERCEL_ENV === "production" ||
+      process.env.VERCEL_ENV === "preview" ||
+      typeof requestOidcToken === "string";
+    const runtime = isVercelRuntime
       ? await getMacRuntimeConfig(
         false,
         typeof requestOidcToken === "string" ? requestOidcToken : undefined,
@@ -124,7 +128,9 @@ async function initializeDatabase(request: FastifyRequest): Promise<void> {
     database = nextDatabase;
     activeMongoUri = databaseUri;
     databaseReady = true;
-    if (previousMongo) await previousMongo.close();
+    if (previousMongo) await previousMongo.close().catch((error) => {
+      app.log.warn({ err: error }, "Previous MAC database connection could not close after rotation");
+    });
     app.log.info(
       { database: config.MONGODB_DATABASE, connectionRotated: Boolean(previousMongo) },
       "MeBuMIP database connection and foundation indexes established",
