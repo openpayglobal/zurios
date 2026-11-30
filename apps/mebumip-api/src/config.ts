@@ -54,7 +54,7 @@ const runtimeSchema = envSchema.superRefine((value, context) => {
   } else if (value.MFA_ENCRYPTION_ACTIVE_KEY_ID) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["MFA_ENCRYPTION_ACTIVE_KEY_ID"], message: "An active key ID requires MFA_ENCRYPTION_KEYRING" });
   }
-  if (value.NODE_ENV === "production" && !value.MONGODB_URI && !(value.VERCEL === "1" && value.VERCEL_ENV === "production")) {
+  if (value.NODE_ENV === "production" && !value.MONGODB_URI && value.VERCEL_ENV !== "production") {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["MONGODB_URI"], message: "MONGODB_URI is required in production" });
   }
   const effectiveCorsOrigins = value.CORS_ORIGINS ?? (value.NODE_ENV === "production" ? "https://zuri-mebumip-openpayglobal-5300s-projects.vercel.app" : "http://localhost:5174");
