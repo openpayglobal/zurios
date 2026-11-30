@@ -46,7 +46,7 @@ export function registerCustomerWorkflowRoutes(app: FastifyInstance, db: Db): vo
       status: String(item.status ?? "pending"),
       connectedAt: item.connectedAt ?? null,
       expiresAt: item.expiresAt ?? null,
-      scopes: Array.isArray(item.scopes) ? item.scopes : [],
+      scopes: Array.isArray(item.grantedScopes) ? item.grantedScopes : [],
     }));
     return reply.header("cache-control", "no-store").send({
       tenantId,
