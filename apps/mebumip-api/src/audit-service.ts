@@ -1,3 +1,4 @@
+import { appendAuditEventInTransaction } from "./security.js";
 export { appendAuditEvent, appendAuditEventInTransaction } from "./security.js";
 import type { ClientSession, Db, Document } from "mongodb";
 import {
@@ -8,6 +9,33 @@ import {
   verifyAuditExportManifest,
   type AuditEventInput,
 } from "./security.js";
+
+/**
+ * Commit a domain mutation and its immutable audit event atomically.
+ * The work callback may be retried by MongoDB and must keep all side effects
+ * inside the supplied session; external effects belong in a transactional outbox.
+ */
+export async function withAuditTransaction<T>(
+  db: Db,
+  work: (session: ClientSession) => Promise<T>,
+  buildAudit: (result: T) => AuditEventInput,
+): Promise<T> {
+  const session = db.client.startSession();
+  let result!: T;
+  let completed = false;
+  try {
+    await session.withTransaction(async () => {
+      const value = await work(session);
+      await appendAuditEventInTransaction(db, buildAudit(value), session);
+      result = value;
+      completed = true;
+    }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    if (!completed) throw new Error("AUDITED_TRANSACTION_RESULT_MISSING");
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
 
 const GENESIS_HASH = "GENESIS";
 const MAX_BACKFILL_EVENTS = 5_000;

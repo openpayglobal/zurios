@@ -32,6 +32,8 @@ This directory is the authoritative entry point for ecosystem-wide specification
 ## Integrations and external standards
 
 - [Meta Platform Integration Readiness and Version Governance](./integrations/META-PLATFORM-INTEGRATION-READINESS.md) — Graph/Marketing API versioning, Tech Provider/App Review, Pages/Instagram, advertising, WhatsApp, webhooks and multi-business requirements.
+- [Meta Graph API Client Contract](./integrations/META-GRAPH-CLIENT-CONTRACT.md) — explicit API versioning, bearer-token safety, retries, pagination and provider transport acceptance.
+- [Meta Graph API Integration](./integrations/META-GRAPH-INTEGRATION.md) — OAuth, tenant-bound state, token vault, connection lifecycle, Page/Instagram asset discovery and outstanding provider gates.
 
 ## Security engineering standards
 
@@ -49,6 +51,8 @@ This directory is the authoritative entry point for ecosystem-wide specification
 - [Vercel Deployment Topology](./operations/VERCEL-DEPLOYMENT-TOPOLOGY.md) — canonical frontend/API projects, environment boundaries and release gates.
 - [MAC-to-Vercel Runtime Configuration Operations](./operations/MAC-VERCEL-RUNTIME-CONFIGURATION.md) — runtime fetch flow, configuration classes, OIDC security, cache/revocation and rollout sequence.
 - [MAC/Vercel Runtime Configuration Progress](./project/MAC-VERCEL-RUNTIME-CONFIGURATION-PROGRESS.md) — verified inventory, current implementation state and blockers.
+- [User Workflow and Infrastructure Progress](./project/USER-WORKFLOW-INFRASTRUCTURE-PROGRESS.md) — identity/workspace journey, customer onboarding, generated keyrings, Vercel project wiring and launch blockers.
+- [MeBuMIP End-User Workflow](./ux/MEBUMIP-END-USER-WORKFLOW.md) — customer onboarding, team invitation, Meta connection and end-user experience.
 - [PR #13 / PR #14 Security Integration and Acceptance Plan](./operations/PR13-PR14-SECURITY-INTEGRATION-ACCEPTANCE.md) — branch reconciliation, audit-chain invariants, regression matrix and merge/release gates.
 
 ## Full Zuri OS baseline specifications
@@ -86,3 +90,16 @@ Every authoritative specification should state its owner, status, version, appro
 - Do not claim production readiness, compliance certification, Meta approval or a live integration without evidence.
 
 Product mirrors are maintained using `pnpm docs:sync` and verified using `pnpm docs:check`.
+
+## Customer workflow and infrastructure operations
+
+- [MeBuMIP End-User Workflow](./ux/MEBUMIP-END-USER-WORKFLOW.md) — customer journey from access request and identity verification through workspace onboarding, Meta connections, assets, product operations and integrations.
+- [MAC Infrastructure and Secrets Management](./operations/MAC-INFRASTRUCTURE-AND-SECRETS-MANAGEMENT.md) — MAC-managed infrastructure inventory, cryptographic key lifecycles, Vercel KMS workload identity, MongoDB/provider credential provisioning and security boundaries.
+- [MeBuMIP Phase 1 Security Operations](./operations/MEBUMIP-PHASE1-SECURITY-OPERATIONS.md) — Phase 1 controls, deployment prerequisites, security verification and operational acceptance.
+- [Zuri OS Demo Accounts](./operations/ZURI-OS-DEMO-ACCOUNTS.md) — safe demo-account lifecycle, credentials policy and non-production testing boundaries.
+- [User Workflow and Infrastructure Progress](./project/USER-WORKFLOW-INFRASTRUCTURE-PROGRESS.md) — why the workflow is not yet live, what exists in source, KMS resource created, and remaining activation gates.
+
+
+## Project-wide audit
+
+- [Project-wide implementation audit](./security/PROJECT-WIDE-AUDIT-2026-11.md) — rolling cross-project audit, verified remediations, CI/deployment evidence and remaining Production gates.

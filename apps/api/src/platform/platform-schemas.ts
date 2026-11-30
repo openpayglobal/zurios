@@ -8,11 +8,11 @@ export const createOrganizationSchema=z.object({
 export const createLocationSchema=z.object({
  organizationId:z.string().min(1),code:z.string().min(1).max(40),name:z.string().min(2).max(150),
  type:z.enum(["site","store","warehouse","office","other"]),parentLocationId:z.string().optional(),
- timezone:z.string().optional(),address:z.record(z.string()).optional()
+ timezone:z.string().optional(),address:z.record(z.string(),z.string()).optional()
 });
 export const createMembershipSchema=z.object({
- userId:z.string().min(1),organizationIds:z.array(z.string().min(1)).min(1),
- locationIds:z.array(z.string().min(1)).default([]),roleIds:z.array(z.string().min(1)).default([])
+ userId:z.string().min(1),organizationIds:z.array(z.string().min(1)).min(1).max(50),
+ locationIds:z.array(z.string().min(1)).max(100).default([]),roleIds:z.array(z.string().min(1)).max(50).default([])
 });
 export const createRoleSchema=z.object({
  key:z.string().min(2).max(100),name:z.string().min(2).max(100),
@@ -21,13 +21,13 @@ export const createRoleSchema=z.object({
 });
 export const upsertPolicySchema=z.object({
  effect:z.enum(["allow","deny"]),priority:z.number().int().min(0).max(10000),
- subject:z.record(z.unknown()).default({}),resource:z.record(z.unknown()).default({}),
- actions:z.array(z.string().min(1)).min(1),conditions:z.record(z.unknown()).default({})
+ subject:z.record(z.string(),z.unknown()).default({}),resource:z.record(z.string(),z.unknown()).default({}),
+ actions:z.array(z.string().min(1)).min(1).max(100),conditions:z.record(z.string(),z.unknown()).default({})
 });
 export const featureFlagSchema=z.object({
  enabled:z.boolean(),description:z.string().max(500).optional(),
- environments:z.array(z.string().min(1)).default(["development"]),
- rules:z.array(z.record(z.unknown())).default([])
+ environments:z.array(z.string().min(1)).max(10).default(["development"]),
+ rules:z.array(z.record(z.string(),z.unknown())).max(100).default([])
 });
 export const policyKeyParamsSchema=z.object({key:z.string().min(2).max(100)});
 export const featureFlagKeyParamsSchema=z.object({key:z.string().min(2).max(100)});

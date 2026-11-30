@@ -1,9 +1,13 @@
 name: CI
 on:
   push:
-    branches: [main, develop, "feature/**", "feat/mac-runtime-config-vercel-oidc"]
+    branches: [main, develop, "feature/**", "feat/mac-runtime-config-vercel-oidc", "feat/mac-secrets-user-workflow", "feat/mac-secrets-user-workflow-v2"]
   pull_request:
     branches: [main, develop, integration/pr13-pr14-security-reconciliation]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -12,24 +16,25 @@ jobs:
     env:
       MONGODB_TEST_URI: mongodb://localhost:27017/?replicaSet=rs0
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9.15.4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - run: pnpm install --no-frozen-lockfile
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Audit workspace dependencies for high and critical advisories
+        run: pnpm audit --audit-level=high
       - name: Start MongoDB replica set
         run: |
-          docker run -d --name zuri-mongo -p 27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all
+          docker run -d --name zuri-mongo -p 27017:27017 mongo:7.0@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 --replSet rs0 --bind_ip_all
           for i in $(seq 1 30); do
             if docker exec zuri-mongo mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' 2>/dev/null | grep -q 1; then
               break
             fi
             sleep 1
           done
-          docker exec zuri-mongo mongosh --quiet --eval 'rs.initiate()'
+          docker exec zuri-mongo mongosh --quiet --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]})'
           for i in $(seq 1 30); do
             if docker exec zuri-mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; then
               exit 0
@@ -47,6 +52,8 @@ jobs:
         run: pnpm --filter @zuri/api openapi:check
       - name: Check product documentation mirrors
         run: pnpm docs:check
+      - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
