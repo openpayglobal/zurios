@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaultPlatformRuntimeConfig, normalizeOriginList, normalizeVerifiedApiOrigin, toAdminRuntimeConfig } from "./runtime-config-store.js";
+import { defaultPlatformRuntimeConfig, normalizeOriginList, normalizeVerifiedApiOrigin, toAdminRuntimeConfig, toPublicRuntimeConfig } from "./runtime-config-store.js";
 
 test("accepts exact HTTPS origins for verified API projects", () => {
   assert.equal(normalizeVerifiedApiOrigin("https://zurios-api-openpayglobal-5300s-projects.vercel.app"), "https://zurios-api-openpayglobal-5300s-projects.vercel.app");
@@ -37,4 +37,18 @@ test("administrative runtime-config projection never returns private settings", 
   assert.equal("privateSettings" in safe, false);
   assert.equal(JSON.stringify(safe).includes("must-never-leave-MAC"), false);
   assert.equal(JSON.stringify(safe).includes("also-private"), false);
+});
+
+
+test("public runtime projection includes approved browser origins and excludes private settings", () => {
+  const runtime = {
+    ...defaultPlatformRuntimeConfig,
+    allowedOrigins: ["https://zurios.vercel.app"],
+    privateSettings: { sentinelSecret: "must-never-leave-MAC" },
+  };
+  const safe = toPublicRuntimeConfig(runtime);
+  assert.deepEqual(safe.allowedOrigins, ["https://zurios.vercel.app"]);
+  assert.deepEqual(safe.apiOrigins, defaultPlatformRuntimeConfig.apiOrigins);
+  assert.equal("privateSettings" in safe, false);
+  assert.equal(JSON.stringify(safe).includes("must-never-leave-MAC"), false);
 });
