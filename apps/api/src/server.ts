@@ -12,6 +12,7 @@ import { adminRoutes } from "./platform/admin-routes.js";
 import { readPlatformRuntimeConfig, toPublicRuntimeConfig } from "./platform/runtime-config-store.js";
 import { isMacSecretVaultConfigured,readMacSecretsForService } from "./platform/secret-vault.js";
 import { writeAuditEvent } from "./platform/audit.js";
+import { enforceApiRateLimit } from "./platform/rate-limit.js";
 import type { AuthConfig } from "./platform/auth-service.js";
 import { createMongoEventBusPublisher, dispatchOutboxBatch, runOutboxWorker } from "@zuri/core-platform";
 
@@ -108,6 +109,8 @@ app.addHook("onRequest", async (request, reply) => {
       return reply.code(503).send({ error: "DATABASE_UNAVAILABLE" });
     }
   }
+  await enforceApiRateLimit(db, request, reply);
+  if (reply.sent) return;
   if (process.env.VERCEL_ENV !== "production") return;
   if (!macSecretRefreshPromise && Date.now() - lastMacSecretRefreshAt > 5_000) {
     lastMacSecretRefreshAt=Date.now();
