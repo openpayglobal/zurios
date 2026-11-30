@@ -407,3 +407,26 @@ Verified the exact branch-scoped `VITE_DEMO_PASSWORD` against the three stored A
 - Atlas network access still includes `0.0.0.0/0`; DB users include an atlasAdmin principal, two Preview read/write principals scoped to `zuri_os`, one `zuri_os` runtime principal and one demo runtime principal. No rules or users were changed because Vercel egress and active credential use have not been verified. The broad access rule must be removed only after a safe connectivity plan is proven.
 - Latest PR head is `38f40f22ca00cc171f6542240753b956b53940a7`; its documentation CI/CodeQL checks are pending. Vercel deployment checks on the preceding source checkpoint continue to fail with `build-rate-limit` for all four projects. Runtime logs, environment inventory and firewall/security review access return 403.
 - Full findings and exact evidence are in `docs/security/PROJECT-WIDE-AUDIT-2026-11.md`. Production remains unaccepted.
+
+
+## 30 November 2026 — customer workspace and Meta integration implementation update
+
+This section supersedes earlier statements in this register that the MeBuMIP customer workspace and Meta OAuth routes were absent from the integration candidate.
+
+### Implemented in the PR #18 working branch (not yet release-verified)
+
+- The MeBuMIP web app imports and renders `CustomerWorkspace` as a real navigation surface. It retrieves only active tenant memberships from the authenticated session, requires explicit selection when multiple workspaces exist, and loads tenant-scoped onboarding data.
+- Customer onboarding now includes a business-profile form, a progress checklist, tenant member listing, MFA-step-up-protected invitations and explicit Meta readiness state. The profile update is validated, tenant-authorized and committed with its audit event in one MongoDB transaction.
+- The MeBuMIP API now contains tenant-bound Meta OAuth state, a version-pinned Graph API client, app-secret-proof support, AES-256-GCM token vault, audited connection lifecycle, Page/Instagram asset discovery, connection listing and disconnect routes.
+- Meta routes are registered in the API and are guarded by tenant permissions and recent MFA step-up for connection creation, asset discovery and disconnect. OAuth state is single-use and bound to tenant, user, session, redirect URI and requested scopes.
+- MAC runtime secret delivery now supports Meta app ID/secret, redirect URI, webhook verification token, Graph/Marketing API versions, Login Config ID and a dedicated Meta token-encryption keyring. The keyring validator rejects reuse of MFA or audit-signing material.
+- MongoDB indexes now cover tenant connection identity, active provider identity uniqueness, tenant-scoped Page assets, one-time OAuth state hashes and OAuth-state expiry.
+- Meta OAuth start/callback, connection listing/disconnect and asset discovery contracts have been added to the MeBuMIP OpenAPI specification. Meta integration guides are indexed in `docs/README.md`.
+
+### Explicitly not complete
+
+- The owner's Meta Business Portfolio, Meta developer app, verified business, provider-issued app credentials, redirect domain, App Review and any Tech Provider approval are not yet confirmed.
+- No live OAuth authorization or provider connection has been executed. The customer UI correctly reports Meta as not configured and does not create a simulated connection.
+- Webhook signature verification, durable webhook inbox/replay handling, publishing, inbox/comment operations, insights, advertising, WhatsApp and external software adapters remain outstanding.
+- Meta objectives A–E remain phase-gated. The OAuth/asset discovery work is a foundation for Objective A, not completion of the objective.
+- The working branch has not yet passed exact-head CI after these latest integration changes, and no Vercel deployment or production runtime verification is claimed.
