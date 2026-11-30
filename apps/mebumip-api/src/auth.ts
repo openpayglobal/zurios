@@ -697,7 +697,34 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     }
     if (user.mfaEnabled === true) return reply.code(409).send({ error: "MFA_ALREADY_ENABLED" });
     const secret = generateTotpSecret();
-    await db.collection("users").updateOne({ _id: user._id }, { $set: { mfaPendingSecret: encryptMfaSecret(secret), mfaSetupAt: new Date(), mfaSetupExpiresAt: new Date(Date.now() + 15 * 60_000) } });
+    const now = new Date();
+    const setupExpiresAt = new Date(now.getTime() + 15 * 60_000);
+    const encryptedPendingSecret = encryptMfaSecret(secret);
+    const session = db.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const updated = await db.collection("users").updateOne(
+          { _id: user._id, status: "active", passwordHash: user.passwordHash, mfaEnabled: { $ne: true } },
+          { $set: { mfaPendingSecret: encryptedPendingSecret, mfaSetupAt: now, mfaSetupExpiresAt: setupExpiresAt } },
+          { session },
+        );
+        if (updated.matchedCount !== 1) throw new Error("MFA_ALREADY_ENABLED_OR_PASSWORD_CHANGED");
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "auth.mfa.setup.started",
+          targetType: "user",
+          targetId: resolved.principal.userId,
+          outcome: "success",
+          correlationId: request.id,
+          metadata: { setupExpiresAt: setupExpiresAt.toISOString() },
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "MFA_ALREADY_ENABLED_OR_PASSWORD_CHANGED") return reply.code(409).send({ error: "MFA_ALREADY_ENABLED" });
+      throw error;
+    } finally {
+      await session.endSession();
+    }
     const issuer = "Zuri%20MeBuMIP";
     const label = encodeURIComponent(String(user.normalizedEmail));
     return reply.send({ secret, otpauthUrl: `otpauth://totp/${issuer}:${label}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`, note: "Add this secret to an authenticator app, then confirm with /v1/auth/mfa/enable. The secret is shown only once." });
@@ -712,8 +739,43 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     if (!user || typeof user.mfaPendingSecret !== "string" || !(user.mfaSetupExpiresAt instanceof Date) || user.mfaSetupExpiresAt.getTime() <= Date.now()) return reply.code(409).send({ error: "MFA_SETUP_NOT_STARTED_OR_EXPIRED" });
     if (!verifyTotp(decryptMfaSecret(user.mfaPendingSecret), parsed.data.code)) { await writeAudit(db, request, resolved.principal.userId, "auth.mfa.enable.denied", "user", "denied"); return reply.code(400).send({ error: "MFA_CODE_INVALID" }); }
     const recoveryCodes = generateMfaRecoveryCodes();
-    await db.collection("users").updateOne({ _id: user._id }, { $set: { mfaEnabled: true, mfaEnabledAt: new Date(), mfaSecretEncrypted: user.mfaPendingSecret, mfaRecoveryCodeHashes: recoveryCodes.map((code) => hashToken(normalizeMfaRecoveryCode(code))) }, $unset: { mfaPendingSecret: "", mfaSetupExpiresAt: "" } });
-    await writeAudit(db, request, resolved.principal.userId, "auth.mfa.enabled", "user", "success");
+    const recoveryCodeHashes = recoveryCodes.map((code) => hashToken(normalizeMfaRecoveryCode(code)));
+    const now = new Date();
+    const session = db.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const current = await db.collection("users").findOne({
+          _id: user._id,
+          status: "active",
+          mfaEnabled: { $ne: true },
+          mfaPendingSecret: { $exists: true },
+          mfaSetupExpiresAt: { $gt: now },
+        }, { session });
+        if (!current || typeof current.mfaPendingSecret !== "string" || !verifyTotp(decryptMfaSecret(current.mfaPendingSecret), parsed.data.code)) {
+          throw new Error("MFA_SETUP_NOT_STARTED_OR_EXPIRED");
+        }
+        const enabled = await db.collection("users").updateOne(
+          { _id: current._id, mfaEnabled: { $ne: true }, mfaPendingSecret: current.mfaPendingSecret, mfaSetupExpiresAt: { $gt: now } },
+          { $set: { mfaEnabled: true, mfaEnabledAt: now, mfaSecretEncrypted: current.mfaPendingSecret, mfaRecoveryCodeHashes: recoveryCodeHashes }, $unset: { mfaPendingSecret: "", mfaSetupExpiresAt: "" } },
+          { session },
+        );
+        if (enabled.modifiedCount !== 1) throw new Error("MFA_SETUP_NOT_STARTED_OR_EXPIRED");
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "auth.mfa.enabled",
+          targetType: "user",
+          targetId: resolved.principal.userId,
+          outcome: "success",
+          correlationId: request.id,
+          metadata: { recoveryCodeCount: recoveryCodes.length },
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "MFA_SETUP_NOT_STARTED_OR_EXPIRED") return reply.code(409).send({ error: "MFA_SETUP_NOT_STARTED_OR_EXPIRED" });
+      throw error;
+    } finally {
+      await session.endSession();
+    }
     return reply.send({ status: "mfa_enabled", recoveryCodes, recoveryCodesWarning: "Shown once. Store these codes securely; each code can be used once." });
   });
 
@@ -727,19 +789,56 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST" });
     const user = await db.collection("users").findOne({ _id: new ObjectId(resolved.principal.userId), status: "active", mfaEnabled: true });
     if (!user) return reply.code(403).send({ error: "MFA_REQUIRED" });
-    let verified = false;
-    if ("code" in parsed.data && typeof user.mfaSecretEncrypted === "string") {
-      verified = verifyTotp(decryptMfaSecret(user.mfaSecretEncrypted), parsed.data.code);
-    } else if ("recoveryCode" in parsed.data) {
-      const recoveryHash = hashToken(normalizeMfaRecoveryCode(parsed.data.recoveryCode));
-      const recoveryHashes = Array.isArray(user.mfaRecoveryCodeHashes) ? user.mfaRecoveryCodeHashes.filter((value: unknown) => value !== recoveryHash) : [];
-      const consumed = await db.collection("users").updateOne({ _id: user._id, mfaRecoveryCodeHashes: recoveryHash }, { $set: { mfaRecoveryCodeHashes: recoveryHashes } });
-      verified = consumed.modifiedCount === 1;
+    const now = new Date();
+    const stepUpUntil = new Date(now.getTime() + 5 * 60_000);
+    const session = db.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        if ("recoveryCode" in parsed.data) {
+          const recoveryHash = hashToken(normalizeMfaRecoveryCode(parsed.data.recoveryCode));
+          const consumed = await db.collection("users").updateOne(
+            { _id: user._id, status: "active", mfaEnabled: true, mfaRecoveryCodeHashes: recoveryHash },
+            { $pull: { mfaRecoveryCodeHashes: recoveryHash } },
+            { session },
+          );
+          if (consumed.modifiedCount !== 1) throw new Error("MFA_CODE_INVALID");
+        } else {
+          const current = await db.collection("users").findOne({
+            _id: user._id,
+            status: "active",
+            mfaEnabled: true,
+            mfaSecretEncrypted: { $exists: true },
+          }, { session });
+          if (!current || typeof current.mfaSecretEncrypted !== "string" || !verifyTotp(decryptMfaSecret(current.mfaSecretEncrypted), parsed.data.code)) {
+            throw new Error("MFA_CODE_INVALID");
+          }
+        }
+        const updatedSession = await db.collection("sessions").updateOne(
+          { _id: resolved.sessionId, userId: resolved.principal.userId, revokedAt: { $exists: false }, expiresAt: { $gt: now } },
+          { $set: { stepUpUntil } },
+          { session },
+        );
+        if (updatedSession.matchedCount !== 1) throw new Error("SESSION_NOT_ACTIVE");
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "auth.step_up.completed",
+          targetType: "session",
+          targetId: String(resolved.sessionId),
+          outcome: "success",
+          correlationId: request.id,
+          metadata: { method: "recoveryCode" in parsed.data ? "recovery_code" : "totp" },
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "MFA_CODE_INVALID") {
+        await writeAudit(db, request, resolved.principal.userId, "auth.step_up.denied", "session", "denied", String(resolved.sessionId));
+        return reply.code(403).send({ error: "MFA_CODE_INVALID" });
+      }
+      if (error instanceof Error && error.message === "SESSION_NOT_ACTIVE") return unauthorized(reply);
+      throw error;
+    } finally {
+      await session.endSession();
     }
-    if (!verified) { await writeAudit(db, request, resolved.principal.userId, "auth.step_up.denied", "session", "denied", String(resolved.sessionId)); return reply.code(403).send({ error: "MFA_CODE_INVALID" }); }
-    const stepUpUntil = new Date(Date.now() + 5 * 60_000);
-    await db.collection("sessions").updateOne({ _id: resolved.sessionId }, { $set: { stepUpUntil } });
-    await writeAudit(db, request, resolved.principal.userId, "auth.step_up.completed", "session", "success", String(resolved.sessionId));
     return reply.send({ status: "verified", stepUpUntil: stepUpUntil.toISOString() });
   });
 
@@ -751,17 +850,39 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     const user = await db.collection("users").findOne({ _id: new ObjectId(resolved.principal.userId), status: "active", mfaEnabled: true });
     if (!user || typeof user.passwordHash !== "string" || !(await verifyPassword(parsed.data.currentPassword, user.passwordHash))) return reply.code(403).send({ error: "CURRENT_PASSWORD_INVALID" });
     const recoveryHash = hashToken(normalizeMfaRecoveryCode(parsed.data.recoveryCode));
-    const consumed = await db.collection("users").updateOne(
-      { _id: user._id, mfaEnabled: true, mfaRecoveryCodeHashes: recoveryHash },
-      { $unset: { mfaSecretEncrypted: "", mfaEnabled: "", mfaEnabledAt: "", mfaRecoveryCodeHashes: "", mfaPendingSecret: "", mfaSetupExpiresAt: "" } },
-    );
-    if (consumed.modifiedCount !== 1) {
-      await writeAudit(db, request, resolved.principal.userId, "auth.mfa.reset.denied", "user", "denied");
-      return reply.code(403).send({ error: "MFA_RECOVERY_CODE_INVALID" });
-    }
     const now = new Date();
-    await db.collection("sessions").updateMany({ userId: resolved.principal.userId, revokedAt: { $exists: false } }, { $set: { revokedAt: now, revokeReason: "mfa_factor_reset" }, $unset: { stepUpUntil: "" } });
-    await writeAudit(db, request, resolved.principal.userId, "auth.mfa.reset", "user", "success");
+    const session = db.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const consumed = await db.collection("users").updateOne(
+          { _id: user._id, status: "active", mfaEnabled: true, passwordHash: user.passwordHash, mfaRecoveryCodeHashes: recoveryHash },
+          { $unset: { mfaSecretEncrypted: "", mfaEnabled: "", mfaEnabledAt: "", mfaRecoveryCodeHashes: "", mfaPendingSecret: "", mfaSetupExpiresAt: "" } },
+          { session },
+        );
+        if (consumed.modifiedCount !== 1) throw new Error("MFA_RECOVERY_CODE_INVALID");
+        await db.collection("sessions").updateMany(
+          { userId: resolved.principal.userId, revokedAt: { $exists: false } },
+          { $set: { revokedAt: now, revokeReason: "mfa_factor_reset" }, $unset: { stepUpUntil: "" } },
+          { session },
+        );
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "auth.mfa.reset",
+          targetType: "user",
+          targetId: resolved.principal.userId,
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "MFA_RECOVERY_CODE_INVALID") {
+        await writeAudit(db, request, resolved.principal.userId, "auth.mfa.reset.denied", "user", "denied");
+        return reply.code(403).send({ error: error.message });
+      }
+      throw error;
+    } finally {
+      await session.endSession();
+    }
     clearSessionCookies(reply);
     return reply.send({ status: "mfa_reset", sessionsRevoked: true, note: "Sign in again and enroll a new authenticator. Recovery codes have been invalidated." });
   });
@@ -769,8 +890,31 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
   app.post("/v1/auth/logout", async (request, reply) => {
     const resolved = await resolvePrincipal(db, request);
     if (!resolved) return unauthorized(reply);
-    await db.collection("sessions").updateOne({ _id: resolved.sessionId, revokedAt: { $exists: false } }, { $set: { revokedAt: new Date() } });
-    await writeAudit(db, request, resolved.principal.userId, "auth.session.revoked", "session", "success", String(resolved.sessionId));
+    const revokedAt = new Date();
+    const session = db.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const revoked = await db.collection("sessions").updateOne(
+          { _id: resolved.sessionId, userId: resolved.principal.userId, revokedAt: { $exists: false } },
+          { $set: { revokedAt, revokeReason: "user_logout" } },
+          { session },
+        );
+        if (revoked.matchedCount !== 1) throw new Error("SESSION_NOT_ACTIVE");
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "auth.session.revoked",
+          targetType: "session",
+          targetId: String(resolved.sessionId),
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "SESSION_NOT_ACTIVE") return unauthorized(reply);
+      throw error;
+    } finally {
+      await session.endSession();
+    }
     clearSessionCookies(reply);
     return reply.code(204).send();
   });
