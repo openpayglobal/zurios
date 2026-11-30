@@ -16,6 +16,10 @@ security:
 tags:
   - name: MAC Audit
     description: Privileged audit verification, export and archive preparation.
+  - name: MAC Infrastructure
+    description: Non-secret infrastructure inventory and runtime keyring readiness.
+  - name: Authentication
+    description: Customer and administrator identity, session and recovery operations.
   - name: MAD
     description: Read-only operational visibility.
   - name: Meta Integrations
