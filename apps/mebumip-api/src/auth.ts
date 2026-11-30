@@ -357,29 +357,6 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     }
     return reply.code(201).send({ status: "registered", userId: String(created.insertedId), role: invitation.role, note: "Sign in to access the platform administrator console." });
   });
-  app.post("/v1/auth/register", async (request, reply) => {
-    const parsed = z.object({ token: z.string().min(40).max(200), email: z.string().email().max(254), password: z.string().min(12).max(256), displayName: z.string().trim().min(2).max(100) }).safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST" });
-    const email = parsed.data.email.trim().toLowerCase();
-    const invitation = await db.collection("tenantInvitations").findOne({ tokenHash: hashToken(parsed.data.token), email, acceptedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: new Date() } });
-    if (!invitation) return reply.code(404).send({ error: "INVITATION_INVALID_OR_EMAIL_MISMATCH" });
-    if (!TENANT_ROLES.includes(invitation.role as TenantRole) || invitation.role === "tenant_owner") return reply.code(400).send({ error: "INVITATION_ROLE_INVALID" });
-    if (await db.collection("users").findOne({ normalizedEmail: email })) return reply.code(409).send({ error: "EMAIL_ALREADY_REGISTERED_USE_ACCEPT" });
-    const now = new Date();
-    const userResult = await db.collection("users").insertOne({ normalizedEmail: email, displayName: parsed.data.displayName, passwordHash: await hashPassword(parsed.data.password), status: "active", createdAt: now, updatedAt: now });
-    try {
-      await db.collection("memberships").insertOne({ tenantId: invitation.tenantId, userId: String(userResult.insertedId), role: invitation.role, status: "active", createdAt: now, updatedAt: now });
-      const accepted = await db.collection("tenantInvitations").updateOne({ _id: invitation._id, acceptedAt: { $exists: false }, revokedAt: { $exists: false } }, { $set: { acceptedAt: now, acceptedBy: String(userResult.insertedId) } });
-      if (accepted.modifiedCount !== 1) throw new Error("INVITATION_ALREADY_USED");
-      await writeAudit(db, request, String(userResult.insertedId), "tenant.invitation.registration.completed", "tenant_membership", "success", String(userResult.insertedId));
-    } catch (error) {
-      await db.collection("tenantInvitations").updateOne({ _id: invitation._id, acceptedBy: String(userResult.insertedId) }, { $unset: { acceptedAt: "", acceptedBy: "" } });
-      await db.collection("memberships").deleteOne({ tenantId: invitation.tenantId, userId: String(userResult.insertedId) });
-      await db.collection("users").deleteOne({ _id: userResult.insertedId });
-      throw error;
-    }
-    return reply.code(201).send({ status: "registered", userId: String(userResult.insertedId), note: "Sign in to access the invited tenant." });
-  });
   app.get("/v1/auth/me", async (request, reply) => {
     const resolved = await resolvePrincipal(db, request);
     if (!resolved) return unauthorized(reply);
