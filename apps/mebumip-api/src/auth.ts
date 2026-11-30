@@ -564,26 +564,62 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     const now = new Date();
     const token = newOpaqueToken();
     const expiresAt = new Date(now.getTime() + 30 * 60_000);
-    await db.collection("passwordRecoveries").updateMany(
-      { userId: String(user._id), usedAt: { $exists: false }, revokedAt: { $exists: false } },
-      { $set: { revokedAt: now, revokeReason: "superseded" } },
-    );
-    const recovery = await db.collection("passwordRecoveries").insertOne({
-      userId: String(user._id),
-      tokenHash: hashToken(token),
-      createdAt: now,
-      expiresAt,
-    });
+    const session = db.client.startSession();
+    let recoveryId = "";
+    try {
+      await session.withTransaction(async () => {
+        await db.collection("passwordRecoveries").updateMany(
+          { userId: String(user._id), usedAt: { $exists: false }, revokedAt: { $exists: false } },
+          { $set: { revokedAt: now, revokeReason: "superseded" } },
+          { session },
+        );
+        const recovery = await db.collection("passwordRecoveries").insertOne({
+          userId: String(user._id),
+          tokenHash: hashToken(token),
+          createdAt: now,
+          expiresAt,
+        }, { session });
+        recoveryId = String(recovery.insertedId);
+        await appendAuditEventInTransaction(db, {
+          actorUserId: String(user._id),
+          action: "auth.password.recovery.requested",
+          targetType: "user",
+          targetId: String(user._id),
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } finally {
+      await session.endSession();
+    }
+
     const delivery = await sendPasswordRecoveryEmail({ to: email, token, expiresAt });
     if (!delivery.delivered) {
-      await db.collection("passwordRecoveries").updateOne(
-        { _id: recovery.insertedId, usedAt: { $exists: false } },
-        { $set: { revokedAt: new Date(), revokeReason: "email_delivery_failed" } },
-      );
-      await writeAudit(db, request, String(user._id), "auth.password.recovery.delivery_failed", "user", "failure");
+      const revokeSession = db.client.startSession();
+      try {
+        await revokeSession.withTransaction(async () => {
+          const revokedAt = new Date();
+          const revoked = await db.collection("passwordRecoveries").updateOne(
+            { _id: new ObjectId(recoveryId), usedAt: { $exists: false }, revokedAt: { $exists: false } },
+            { $set: { revokedAt, revokeReason: "email_delivery_failed" } },
+            { session: revokeSession },
+          );
+          if (revoked.modifiedCount === 1) {
+            await appendAuditEventInTransaction(db, {
+              actorUserId: String(user._id),
+              action: "auth.password.recovery.delivery_failed",
+              targetType: "user",
+              targetId: String(user._id),
+              outcome: "failure",
+              correlationId: request.id,
+            }, revokeSession);
+          }
+        }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+      } finally {
+        await revokeSession.endSession();
+      }
       return reply.code(202).send({ status: "if_account_exists_email_sent" });
     }
-    await writeAudit(db, request, String(user._id), "auth.password.recovery.requested", "user", "success");
     return reply.code(202).send({ status: "if_account_exists_email_sent" });
   });
 
