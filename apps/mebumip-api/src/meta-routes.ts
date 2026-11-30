@@ -166,6 +166,8 @@ export function registerMetaRoutes(app: FastifyInstance, db: Db, dependencies: M
       sessionId: pending.sessionId,
     }, request.id);
     if (!consumed) return reply.code(400).send({ error: "OAUTH_STATE_INVALID_OR_EXPIRED" });
+    // Provider denial is a fail-closed terminal branch: the one-time state is
+    // consumed above and no connection or token is created from this user input.
     if (parsed.data.error) {
       const returnUrl = isBrowserNavigation(request.headers.accept) ? frontendReturnUrl("denied", pending.tenantId) : null;
       if (returnUrl) return reply.redirect(returnUrl, 303);
