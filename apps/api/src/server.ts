@@ -9,7 +9,7 @@ import { getMongoDatabase, connectMongo, closeMongo } from "./db/mongo.js";
 import { authRoutes } from "./platform/auth-routes.js";
 import { platformRoutes } from "./platform/platform-routes.js";
 import { adminRoutes } from "./platform/admin-routes.js";
-import { readPlatformRuntimeConfig } from "./platform/runtime-config-store.js";
+import { readPlatformRuntimeConfig, toPublicRuntimeConfig } from "./platform/runtime-config-store.js";
 import { isMacSecretVaultConfigured,readMacSecretsForService } from "./platform/secret-vault.js";
 import { writeAuditEvent } from "./platform/audit.js";
 import type { AuthConfig } from "./platform/auth-service.js";
@@ -197,15 +197,14 @@ app.get("/health/ready", async (_req, reply) => {
 
 const publicRuntimeConfigHandler = async (request: FastifyRequest, reply: FastifyReply) => {
   if (!dbReady) return reply.code(503).send({ error: "RUNTIME_CONFIG_DATABASE_UNAVAILABLE" });
-  const runtime = await readPlatformRuntimeConfig(db);
+  const runtime = toPublicRuntimeConfig(await readPlatformRuntimeConfig(db));
   const etag = `W/"mac-runtime-${runtime.revision}"`;
   if (request.headers["if-none-match"] === etag) return reply.code(304).header("etag", etag).send();
   return reply
     .header("etag", etag)
     .header("cache-control", "public, max-age=30, stale-while-revalidate=60")
     .send({
-      revision: runtime.revision,
-      apiOrigins: runtime.apiOrigins,
+      ...runtime,
       publicSettings: {
         ...runtime.publicSettings,
         accessRequestsEnabled: runtime.publicSettings.accessRequestsEnabled ?? authConfig.accessRequestsEnabled,
