@@ -134,19 +134,79 @@ export function registerAdminRoutes(app: FastifyInstance, db: Db): void {
     if (!ObjectId.isValid(tenantId)) return reply.code(400).send({ error: "INVALID_TENANT_ID" });
     const parsed = z.object({ email: z.string().email().max(254), role: z.enum(["tenant_admin", "publisher", "advertiser", "support_agent", "viewer"]) }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST" });
-    const tenant = await db.collection("tenants").findOne({ _id: new ObjectId(tenantId), status: "active" });
-    if (!tenant) return reply.code(404).send({ error: "TENANT_NOT_FOUND" });
     const email = parsed.data.email.trim().toLowerCase();
-    const user = await db.collection("users").findOne({ normalizedEmail: email, status: "active" });
-    if (user && await db.collection("memberships").findOne({ tenantId, userId: String(user._id), status: "active" })) return reply.code(409).send({ error: "USER_ALREADY_MEMBER" });
-    const pending = await db.collection("tenantInvitations").findOne({ tenantId, email, acceptedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: new Date() } });
-    if (pending) return reply.code(409).send({ error: "INVITATION_ALREADY_PENDING" });
-    const token = newOpaqueToken(); const now = new Date(); const expiresAt = new Date(now.getTime() + 72 * 60 * 60_000);
-    const inserted = await db.collection("tenantInvitations").insertOne({ tenantId, email, role: parsed.data.role, tokenHash: hashToken(token), invitedBy: resolved.principal.userId, createdAt: now, expiresAt });
-    const delivery = await sendTenantInvitationEmail({ to: email, tenantName: String(tenant.name), role: parsed.data.role, token, expiresAt });
-    if (!delivery.delivered) { await db.collection("tenantInvitations").updateOne({ _id: inserted.insertedId }, { $set: { revokedAt: new Date(), revokeReason: "email_delivery_failed" } }); await appendAuditEvent(db, { actorUserId: resolved.principal.userId, action: "platform.tenant.invitation.delivery_failed", targetType: "tenant_invitation", targetId: String(inserted.insertedId), tenantId, outcome: "failure", correlationId: request.id }); return reply.code(503).send({ error: "INVITATION_DELIVERY_UNAVAILABLE" }); }
-    await appendAuditEvent(db, { actorUserId: resolved.principal.userId, action: "platform.tenant.invitation.created", targetType: "tenant_invitation", targetId: String(inserted.insertedId), tenantId, outcome: "success", correlationId: request.id });
-    return reply.code(201).send({ invitationId: String(inserted.insertedId), email, role: parsed.data.role, expiresAt, delivery: delivery.provider });
+    const token = newOpaqueToken();
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 72 * 60 * 60_000);
+    const session = db.client.startSession();
+    let invitationId = "";
+    let tenantName = "";
+    try {
+      await session.withTransaction(async () => {
+        const tenant = await db.collection("tenants").findOne({ _id: new ObjectId(tenantId), status: "active" }, { session });
+        if (!tenant) throw new Error("TENANT_NOT_FOUND");
+        const user = await db.collection("users").findOne({ normalizedEmail: email, status: "active" }, { session });
+        if (user) {
+          const member = await db.collection("memberships").findOne({ tenantId, userId: String(user._id), status: "active" }, { session });
+          if (member) throw new Error("USER_ALREADY_MEMBER");
+        }
+        const pending = await db.collection("tenantInvitations").findOne({
+          tenantId, email, acceptedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: now },
+        }, { session });
+        if (pending) throw new Error("INVITATION_ALREADY_PENDING");
+        const inserted = await db.collection("tenantInvitations").insertOne({
+          tenantId, email, role: parsed.data.role, tokenHash: hashToken(token),
+          invitedBy: resolved.principal.userId, createdAt: now, expiresAt,
+        }, { session });
+        invitationId = String(inserted.insertedId);
+        tenantName = String(tenant.name);
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "platform.tenant.invitation.created",
+          targetType: "tenant_invitation",
+          targetId: invitationId,
+          tenantId,
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "TENANT_NOT_FOUND") return reply.code(404).send({ error: error.message });
+      if (error instanceof Error && error.message === "USER_ALREADY_MEMBER") return reply.code(409).send({ error: error.message });
+      if (error instanceof Error && error.message === "INVITATION_ALREADY_PENDING") return reply.code(409).send({ error: error.message });
+      throw error;
+    } finally {
+      await session.endSession();
+    }
+    const delivery = await sendTenantInvitationEmail({ to: email, tenantName, role: parsed.data.role, token, expiresAt });
+    if (!delivery.delivered) {
+      const revokeSession = db.client.startSession();
+      try {
+        await revokeSession.withTransaction(async () => {
+          const revokedAt = new Date();
+          const revoked = await db.collection("tenantInvitations").updateOne(
+            { _id: new ObjectId(invitationId), acceptedAt: { $exists: false }, revokedAt: { $exists: false } },
+            { $set: { revokedAt, revokeReason: "email_delivery_failed" } },
+            { session: revokeSession },
+          );
+          if (revoked.modifiedCount === 1) {
+            await appendAuditEventInTransaction(db, {
+              actorUserId: resolved.principal.userId,
+              action: "platform.tenant.invitation.delivery_failed",
+              targetType: "tenant_invitation",
+              targetId: invitationId,
+              tenantId,
+              outcome: "failure",
+              correlationId: request.id,
+            }, revokeSession);
+          }
+        }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+      } finally {
+        await revokeSession.endSession();
+      }
+      return reply.code(503).send({ error: "INVITATION_DELIVERY_UNAVAILABLE" });
+    }
+    return reply.code(201).send({ invitationId, email, role: parsed.data.role, expiresAt, delivery: delivery.provider });
   });
 
   app.patch("/v1/mac/tenants/:tenantId/members/:userId", async (request, reply) => {
@@ -330,22 +390,68 @@ export function registerAdminRoutes(app: FastifyInstance, db: Db): void {
     const parsed = z.object({ email: z.string().email().max(254), role: z.enum(["platform_admin", "platform_operator", "platform_auditor"]) }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST" });
     const email = parsed.data.email.trim().toLowerCase();
-    const existing = await db.collection("users").findOne({ normalizedEmail: email, platformRole: { $exists: true } });
-    if (existing) return reply.code(409).send({ error: "USER_ALREADY_HAS_PLATFORM_ROLE" });
-    const pending = await db.collection("platformAdminInvitations").findOne({ email, acceptedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: new Date() } });
-    if (pending) return reply.code(409).send({ error: "PLATFORM_ADMIN_INVITATION_ALREADY_PENDING" });
     const token = newOpaqueToken();
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 48 * 60 * 60_000);
-    const inserted = await db.collection("platformAdminInvitations").insertOne({ email, role: parsed.data.role, tokenHash: hashToken(token), invitedBy: resolved.principal.userId, createdAt: now, expiresAt });
+    const session = db.client.startSession();
+    let invitationId = "";
+    try {
+      await session.withTransaction(async () => {
+        const existing = await db.collection("users").findOne({ normalizedEmail: email, platformRole: { $exists: true } }, { session });
+        if (existing) throw new Error("USER_ALREADY_HAS_PLATFORM_ROLE");
+        const pending = await db.collection("platformAdminInvitations").findOne({
+          email, acceptedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: now },
+        }, { session });
+        if (pending) throw new Error("PLATFORM_ADMIN_INVITATION_ALREADY_PENDING");
+        const inserted = await db.collection("platformAdminInvitations").insertOne({
+          email, role: parsed.data.role, tokenHash: hashToken(token),
+          invitedBy: resolved.principal.userId, createdAt: now, expiresAt,
+        }, { session });
+        invitationId = String(inserted.insertedId);
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "platform.admin.invitation.created",
+          targetType: "platform_admin_invitation",
+          targetId: invitationId,
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "USER_ALREADY_HAS_PLATFORM_ROLE") return reply.code(409).send({ error: error.message });
+      if (error instanceof Error && error.message === "PLATFORM_ADMIN_INVITATION_ALREADY_PENDING") return reply.code(409).send({ error: error.message });
+      throw error;
+    } finally {
+      await session.endSession();
+    }
     const delivery = await sendPlatformAdminInvitationEmail({ to: email, role: parsed.data.role, token, expiresAt });
     if (!delivery.delivered) {
-      await db.collection("platformAdminInvitations").updateOne({ _id: inserted.insertedId }, { $set: { revokedAt: new Date(), revokeReason: "email_delivery_failed" } });
-      await appendAuditEvent(db, { actorUserId: resolved.principal.userId, action: "platform.admin.invitation.delivery_failed", targetType: "platform_admin_invitation", targetId: String(inserted.insertedId), outcome: "failure", correlationId: request.id });
+      const revokeSession = db.client.startSession();
+      try {
+        await revokeSession.withTransaction(async () => {
+          const revokedAt = new Date();
+          const revoked = await db.collection("platformAdminInvitations").updateOne(
+            { _id: new ObjectId(invitationId), acceptedAt: { $exists: false }, revokedAt: { $exists: false } },
+            { $set: { revokedAt, revokeReason: "email_delivery_failed" } },
+            { session: revokeSession },
+          );
+          if (revoked.modifiedCount === 1) {
+            await appendAuditEventInTransaction(db, {
+              actorUserId: resolved.principal.userId,
+              action: "platform.admin.invitation.delivery_failed",
+              targetType: "platform_admin_invitation",
+              targetId: invitationId,
+              outcome: "failure",
+              correlationId: request.id,
+            }, revokeSession);
+          }
+        }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+      } finally {
+        await revokeSession.endSession();
+      }
       return reply.code(503).send({ error: "PLATFORM_ADMIN_INVITATION_DELIVERY_UNAVAILABLE" });
     }
-    await appendAuditEvent(db, { actorUserId: resolved.principal.userId, action: "platform.admin.invitation.created", targetType: "platform_admin_invitation", targetId: String(inserted.insertedId), outcome: "success", correlationId: request.id });
-    return reply.code(201).send({ invitationId: String(inserted.insertedId), email, role: parsed.data.role, expiresAt, delivery: delivery.provider });
+    return reply.code(201).send({ invitationId, email, role: parsed.data.role, expiresAt, delivery: delivery.provider });
   });
 
   app.delete("/v1/mac/admin-invitations/:invitationId", async (request, reply) => {
