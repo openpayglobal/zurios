@@ -12,7 +12,7 @@ import { registerTenantMemberRoutes } from "./tenant-members.js";
 import { registerCustomerWorkflowRoutes } from "./customer-workflow.js";
 import { registerInfrastructureRoutes } from "./infrastructure.js";
 import { registerMetaRoutes } from "./meta-routes.js";
-import { getMacRuntimeConfig, validateMacRuntimeMongoUri } from "./runtime-config-client.js";
+import { getMacRuntimeConfig, resolveMacDatabaseUri } from "./runtime-config-client.js";
 
 const app = Fastify({
   logger: true,
@@ -158,10 +158,8 @@ app.addHook("onRequest", async (request, reply) => {
 if (!config.MONGODB_URI && process.env.VERCEL === "1" && process.env.VERCEL_ENV === "production") {
   try {
     const runtime = await getMacRuntimeConfig(true);
-    if (!runtime || runtime.secretAccess !== "enabled") throw new Error("MAC_SECRET_DELIVERY_BLOCKED");
-    const databaseUri = runtime.secrets["mebumip-mongodb-uri"];
-    if (!databaseUri) throw new Error("MAC_MEBUMIP_MONGODB_URI_MISSING");
-    config.MONGODB_URI = validateMacRuntimeMongoUri(databaseUri);
+    if (!runtime) throw new Error("MAC_RUNTIME_CONFIG_UNAVAILABLE");
+    config.MONGODB_URI = resolveMacDatabaseUri(runtime);
     process.env.MONGODB_URI = config.MONGODB_URI;
     applyMacRuntimeSecrets(runtime.secrets);
     allowedOriginsCache = runtime.allowedOrigins;
