@@ -8,7 +8,7 @@ process.env.AUDIT_SIGNING_KEY = "meta-oauth-state-test-audit-signing-key-2026";
 const mongoUri = process.env.MONGODB_TEST_URI;
 const { ensureMeBuMIPIndexes } = await import("./database.js");
 const { MetaOAuthStateService } = await import("./meta-oauth-state.js");
-const { verifyAuditChain } = await import("./security.js");
+const { verifyAuditChain } = await import("./audit-service.js");
 
 test("Meta OAuth state is hashed, tenant/session-bound, single-use and audited", {
   skip: !mongoUri ? "MONGODB_TEST_URI is not configured" : false,
