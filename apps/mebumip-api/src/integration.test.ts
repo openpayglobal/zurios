@@ -46,6 +46,7 @@ test("MongoDB-backed auth, invitation lifecycle and tenant isolation", { skip: !
   assert.ok(csrfCookie);
   const cookieMe = await app.inject({ method: "GET", url: "/v1/auth/me", headers: { cookie: cookieHeader } });
   assert.equal(cookieMe.statusCode, 200);
+  assert.equal(cookieMe.json().userId, bootstrap.json().userId);
   const cookieCsrfDenied = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers: { cookie: cookieHeader }, payload: { code: "000000" } });
   assert.equal(cookieCsrfDenied.statusCode, 401);
   const cookieCsrfMissingOrigin = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers: { cookie: cookieHeader, "x-csrf-token": decodeURIComponent(csrfCookie) }, payload: { code: "000000" } });
