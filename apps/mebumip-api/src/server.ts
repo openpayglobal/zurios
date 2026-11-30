@@ -69,18 +69,13 @@ async function initializeDatabase(request: FastifyRequest): Promise<void> {
   if (databaseInitialization) return databaseInitialization;
 
   databaseInitialization = (async () => {
-    const requestOidcToken = request.headers["x-vercel-oidc-token"];
-    const isVercelRuntime = process.env.VERCEL === "1" ||
-      process.env.VERCEL_ENV === "production" ||
-      process.env.VERCEL_ENV === "preview" ||
-      typeof requestOidcToken === "string";
+    const isVercelRuntime = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
     let runtime: MacRuntimeConfig | null = null;
     if (isVercelRuntime) {
       try {
-        runtime = await getMacRuntimeConfig(
-          false,
-          typeof requestOidcToken === "string" ? requestOidcToken : undefined,
-        );
+        // This executes inside the active Function request context. The helper
+        // retrieves the current token and refreshes it when required.
+        runtime = await getMacRuntimeConfig(false);
       } catch (error) {
         if (process.env.VERCEL_ENV !== "preview" || !deploymentMongoUri) throw error;
         if (macSecretAccessEnabled) applyMacRuntimeSecrets({});
