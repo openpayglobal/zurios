@@ -637,8 +637,8 @@ export function adminRoutes(db:Db,config:AuthConfig):FastifyPluginAsync{
     }catch{}
     const managedSigning=[
      {id:"5653e1ff-fd71-4a0d-8720-380cdfcaf2c4",name:"Zuri OS MAC Runtime Workload Identity",purpose:"Vercel workload identity",keyId:"75899278-1e19-4444-bec0-141dc4d17eb0",algorithm:"RS256",environment:"production",projectId:"prj_vkIcPCsN1TW3WOturczl3FcWEJkq",status:"provisioned_pending_runtime_integration"},
-     {id:"16d2fb82-30b7-4a0d-8c4e-49fb1de92919",name:"Zuri OS User Session JWT Signing",purpose:"User session JWT signing",keyId:"2900b63b-5eed-4689-8726-b05a4618967f",algorithm:"RS256",environment:"production",projectId:"prj_vkIcPCsN1TW3WOturczl3FcWEJkq",status:"provisioned_pending_runtime_integration"},
-     {id:"55210f93-c052-45a5-aeb8-e083ed0d5dce",name:"Zuri OS Audit Event Signing",purpose:"Audit event signing",keyId:"da6060ee-9fda-4389-a652-281c256be6d2",algorithm:"RS256",environment:"production",projectId:"prj_vkIcPCsN1TW3WOturczl3FcWEJkq",status:"provisioned_pending_runtime_integration"},
+     {id:"16d2fb82-30b7-4a0d-8c4e-49fb1de92919",name:"Zuri OS User Session JWT Signing",purpose:"User session JWT signing",keyId:"2900b63b-5eed-4689-8726-b05a4618967f",algorithm:"RS256",environment:"production",projectId:"prj_vkIcPCsN1TW3WOturczl3FcWEJkq",status:"provisioned_pending_live_production_validation"},
+     {id:"55210f93-c052-45a5-aeb8-e083ed0d5dce",name:"Zuri OS Audit Event Signing",purpose:"Audit event signing",keyId:"da6060ee-9fda-4389-a652-281c256be6d2",algorithm:"RS256",environment:"production",projectId:"prj_vkIcPCsN1TW3WOturczl3FcWEJkq",status:"provisioned_pending_live_production_validation"},
      {id:"501ff21c-7c24-4e9e-b23e-789256cd6edd",name:"Zuri MeBuMIP Runtime Workload Identity",purpose:"MeBuMIP Vercel workload identity",keyId:"5d401897-e851-438f-a56c-b28453aff756",algorithm:"RS256",environment:"production",projectId:"prj_7Ud5L31qXeLoFeguYm75Gje3sZDJ",status:"provisioned_pending_runtime_integration"},
     ];
     const runtimeConfig=await readPlatformRuntimeConfig(db);
@@ -648,9 +648,9 @@ export function adminRoutes(db:Db,config:AuthConfig):FastifyPluginAsync{
      database:{configured:Boolean(process.env.MONGODB_URI),topology,source:"deployment_bootstrap",note:"The API requires a bootstrap database connection before it can read MAC runtime configuration. A provider-issued production URI must be validated and registered through a separate secure provisioning step; the URI is never returned."},
      keyrings:{
       workloadIdentity:{managedSigning:managedSigning.filter(key=>key.purpose.toLowerCase().includes("workload identity")),status:"provisioned_pending_live_oidc_validation"},
-      userSessionJwt:{legacyConfigured:Boolean(config.jwtSecret),legacyAlgorithm:"HS256",managedSigning:managedSigning.filter(key=>key.purpose==="User session JWT signing"),status:"KMS_key_provisioned_pending_application_migration"},
+      userSessionJwt:{legacyConfigured:Boolean(config.jwtSecret),legacyAlgorithm:"HS256",managedSigning:managedSigning.filter(key=>key.purpose==="User session JWT signing"),status:"KMS_signing_integrated_pending_live_production_validation"},
       mfaEncryption:{configured:Boolean(process.env.MFA_ENCRYPTION_KEY),source:"deployment_bootstrap",status:"encryption_KMS_HSM_required_for_MAC_managed_rotation"},
-      auditSigning:{configured:Boolean(process.env.AUDIT_SIGNING_KEY||process.env.AUDIT_SIGNING_KEYRING),managedSigning:managedSigning.filter(key=>key.purpose==="Audit event signing"),status:"KMS_key_provisioned_pending_audit_pipeline_migration"}
+      auditSigning:{configured:Boolean(process.env.AUDIT_SIGNING_KEY||process.env.AUDIT_SIGNING_KEYRING),managedSigning:managedSigning.filter(key=>key.purpose==="Audit event signing"),status:"KMS_signing_integrated_pending_live_production_validation"}
      },
      apiOrigins:{items:runtimeConfig.allowedOrigins,apiOrigins:runtimeConfig.apiOrigins,revision:runtimeConfig.revision,source:"MAC_runtime_registry",status:"active"},
      providers:{
