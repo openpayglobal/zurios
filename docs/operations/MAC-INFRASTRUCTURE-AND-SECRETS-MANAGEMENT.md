@@ -269,3 +269,12 @@ The platform-admin secret inventory endpoint now emits a signed audit event for 
 - MeBuMIP API uses an explicit Vercel serverless function entrypoint and lazy database readiness. MAC remains the source of approved runtime-safe settings and application secrets; this does not update Vercel's native project environment-variable store.
 - Source CI passed lint, typecheck, tests and build on `66c75d9385cd30200bcb83f74fa09df26d553d1d`; all four Vercel deployment checks reported success on `d30c414c2d3a6480ac41dc237374dcf05e671ed2`.
 - Runtime acceptance is still outstanding because Vercel log/environment access returned 403 and AWS OIDC/STS/KMS Production resources remain unprovisioned. See the [project-wide audit](../security/PROJECT-WIDE-AUDIT-2026-11.md).
+
+
+### Frontend runtime origin trust boundary — 29 November 2026
+
+- Zuri OS and MeBuMIP browser clients validate runtime API origins as exact HTTPS origins and require the current browser origin to appear in MAC's approved-origin list before applying a Production API origin.
+- MAC public runtime-config fetches use `cache: no-store` and a five-second timeout.
+- Local development uses localhost. Production resolves its API origin from MAC. Preview frontends must use an explicit Preview API origin and fail closed rather than sending Preview user/session traffic to Production.
+- Preview API origins are not yet first-class MAC runtime-config fields; the current Preview override remains a Vercel project environment value. Add environment-scoped Preview origins to MAC before claiming that MAC controls Preview routing too.
+- Source commit `4e7ce48bcc01cce65198fb9ca49c67c5bf5bff78` passed full GitHub CI. Current audit findings: `docs/security/PROJECT-WIDE-AUDIT-2026-11.md`.
