@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
 import { MongoClient, ObjectId } from "mongodb";
-import { newOpaqueToken, hashToken, verifyAuditChain } from "./security.js";
+import { newOpaqueToken, hashToken } from "./security.js";
+import { verifyAuditChain } from "./audit-service.js";
 import { MetaTokenVault } from "./meta-token-vault.js";
 import { createMetaConnection } from "./meta-connections.js";
 
