@@ -9,7 +9,7 @@ export async function getMeBuMIPApiBase(): Promise<string> {
   cachedAt = Date.now();
   pending = (async () => {
     try {
-      const response = await fetch(MAC_BOOTSTRAP_API + "/platform/public/runtime-config", { cache: "no-store" });
+      const response = await fetch(MAC_BOOTSTRAP_API + "/platform/public/runtime-config", { cache: "no-store", signal: AbortSignal.timeout(5_000) });
       if (response.ok) {
         const runtime = await response.json();
         const origin = runtime?.apiOrigins?.mebumip;
