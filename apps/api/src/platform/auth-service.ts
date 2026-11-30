@@ -306,13 +306,13 @@ export async function selectWorkspace(db:Db,config:AuthConfig,selectionToken:str
  const challenge=await db.collection("workspace_selection_challenges").findOne({tokenHash,usedAt:{$exists:false},expiresAt:{$gt:now}});
  if(!challenge||typeof challenge.userId!=="string")throw new Error("WORKSPACE_SELECTION_INVALID_OR_EXPIRED");
  const userId=challenge.userId;
- let membership: any;
+ let membershipId: string | undefined;
  if(tenantId==="platform"){
   if(!(await platformPermissionsForUser(db,userId)).length)throw new Error("WORKSPACE_ACCESS_DENIED");
  }else{
   const [tenant,activeMembership]=await Promise.all([c.tenants.findOne({tenantId,status:"active"}),c.memberships.findOne({tenantId,userId,status:"active",...activeMembershipWindow(now)})]);
   if(!tenant||!activeMembership)throw new Error("WORKSPACE_ACCESS_DENIED");
-  membership=activeMembership;
+  membershipId=activeMembership.membershipId;
  }
  const consumed=await db.collection("workspace_selection_challenges").updateOne(
   {selectionId:challenge.selectionId,userId,tokenHash,usedAt:{$exists:false},expiresAt:{$gt:new Date()}},
@@ -324,7 +324,7 @@ export async function selectWorkspace(db:Db,config:AuthConfig,selectionToken:str
 
 export async function switchWorkspace(db:Db,config:AuthConfig,current:{userId:string;tenantId:string;membershipId:string;sessionId:string},targetTenantId:string){
  const c=coreCollections(db),now=new Date();
- let membership:any;
+ let membershipId: string | undefined;
  let next;
  if(targetTenantId==="platform"){
   if(!(await platformPermissionsForUser(db,current.userId)).length)throw new Error("WORKSPACE_ACCESS_DENIED");
@@ -332,7 +332,7 @@ export async function switchWorkspace(db:Db,config:AuthConfig,current:{userId:st
  }else{
   const [tenant,activeMembership]=await Promise.all([c.tenants.findOne({tenantId:targetTenantId,status:"active"}),c.memberships.findOne({tenantId:targetTenantId,userId:current.userId,status:"active",...activeMembershipWindow(now)})]);
   if(!tenant||!activeMembership)throw new Error("WORKSPACE_ACCESS_DENIED");
-  membership=activeMembership;
+  membershipId=activeMembership.membershipId;
   next=await completeLogin(db,config,{userId:current.userId,tenantId:targetTenantId,membershipId:membership.membershipId},null);
  }
  const revoked=await c.sessions.updateOne(
