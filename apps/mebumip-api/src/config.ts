@@ -21,7 +21,6 @@ const envSchema = z.object({
   MAIL_FROM: z.string().email().optional(),
   META_APP_ID: z.string().regex(/^\d{6,32}$/).optional(),
   META_APP_SECRET: z.string().min(32).optional(),
-  META_OAUTH_STATE_HMAC_KEY: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
   META_REDIRECT_URI: z.string().url().optional(),
   META_WEBHOOK_VERIFY_TOKEN: z.string().min(32).optional(),
   META_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/).optional(),
@@ -115,7 +114,7 @@ const runtimeSchema = envSchema.superRefine((value, context) => {
   } else if (value.META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID"], message: "An active Meta token key ID requires META_TOKEN_ENCRYPTION_KEYRING" });
   }
-  if (value.META_APP_ID && (!value.META_APP_SECRET || !value.META_OAUTH_STATE_HMAC_KEY || !value.META_REDIRECT_URI || !value.META_GRAPH_API_VERSION || !value.META_TOKEN_ENCRYPTION_KEYRING || !value.META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID)) {
+  if (value.META_APP_ID && (!value.META_APP_SECRET || !value.META_REDIRECT_URI || !value.META_GRAPH_API_VERSION || !value.META_TOKEN_ENCRYPTION_KEYRING || !value.META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID)) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["META_APP_ID"], message: "A Meta app requires its app secret, redirect URI, explicit Graph API version and dedicated token-encryption key ring" });
   }
   if (value.META_APP_ID && value.SESSION_COOKIE_SAME_SITE === "Strict") {
@@ -128,7 +127,7 @@ const runtimeSchema = envSchema.superRefine((value, context) => {
       context.addIssue({ code: z.ZodIssueCode.custom, path: ["META_REDIRECT_URI"], message: "Meta OAuth redirect URI must be HTTPS; only non-production localhost callbacks may use HTTP" });
     }
   }
-  if (!value.META_APP_ID && (value.META_APP_SECRET || value.META_OAUTH_STATE_HMAC_KEY || value.META_REDIRECT_URI || value.META_WEBHOOK_VERIFY_TOKEN || value.META_LOGIN_CONFIG_ID || value.META_TOKEN_ENCRYPTION_KEYRING)) {
+  if (!value.META_APP_ID && (value.META_APP_SECRET || value.META_REDIRECT_URI || value.META_WEBHOOK_VERIFY_TOKEN || value.META_LOGIN_CONFIG_ID || value.META_TOKEN_ENCRYPTION_KEYRING)) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["META_APP_ID"], message: "Meta app credentials, redirect URI, webhook verify token and Login Config ID require META_APP_ID" });
   }
 });
@@ -249,7 +248,7 @@ const macRuntimeSecretSchema = z.object({
 const macSecretEnvironmentKeys = [
   "RESEND_API_KEY","MAIL_FROM","MFA_ENCRYPTION_KEY","MFA_ENCRYPTION_KEYRING",
   "MFA_ENCRYPTION_ACTIVE_KEY_ID","AUDIT_SIGNING_KEY","AUDIT_SIGNING_KEYRING",
-  "AUDIT_SIGNING_ACTIVE_KEY_ID","META_APP_ID","META_APP_SECRET","META_OAUTH_STATE_HMAC_KEY","META_REDIRECT_URI",
+  "AUDIT_SIGNING_ACTIVE_KEY_ID","META_APP_ID","META_APP_SECRET","META_REDIRECT_URI",
   "META_WEBHOOK_VERIFY_TOKEN","META_GRAPH_API_VERSION","META_LOGIN_CONFIG_ID",
   "META_MARKETING_API_VERSION","META_TOKEN_ENCRYPTION_KEYRING","META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID",
 ] as const;
@@ -272,7 +271,6 @@ export function applyMacRuntimeSecrets(secrets: Record<string, string>): void {
     AUDIT_SIGNING_ACTIVE_KEY_ID: secrets["audit-signing-active-key-id"],
     META_APP_ID: secrets["meta-app-id"],
     META_APP_SECRET: secrets["meta-app-secret"],
-    META_OAUTH_STATE_HMAC_KEY: secrets["meta-oauth-state-hmac-key"],
     META_REDIRECT_URI: secrets["meta-redirect-uri"],
     META_WEBHOOK_VERIFY_TOKEN: secrets["meta-webhook-verify-token"],
     META_GRAPH_API_VERSION: secrets["meta-graph-api-version"],
