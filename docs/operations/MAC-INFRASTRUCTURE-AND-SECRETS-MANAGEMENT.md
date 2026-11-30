@@ -298,3 +298,26 @@ The platform-admin secret inventory endpoint now emits a signed audit event for 
 - Atlas network access still includes `0.0.0.0/0`; DB users include an atlasAdmin principal, two Preview read/write principals scoped to `zuri_os`, one `zuri_os` runtime principal and one demo runtime principal. No rules or users were changed because Vercel egress and active credential use have not been verified. The broad access rule must be removed only after a safe connectivity plan is proven.
 - Latest PR head is `38f40f22ca00cc171f6542240753b956b53940a7`; its documentation CI/CodeQL checks are pending. Vercel deployment checks on the preceding source checkpoint continue to fail with `build-rate-limit` for all four projects. Runtime logs, environment inventory and firewall/security review access return 403.
 - Full findings and exact evidence are in `docs/security/PROJECT-WIDE-AUDIT-2026-11.md`. Production remains unaccepted.
+
+
+## 30 November 2026 — Meta provider runtime secret identifiers
+
+The MeBuMIP API now consumes the following MAC-managed runtime secret/configuration identifiers for the Meta provider. They are delivered only to the authorized `zuri-mebumip-api` workload through the authenticated MAC runtime-config endpoint; they must never be rendered back as plaintext in MAC/MAD responses.
+
+| MAC secret ID | Runtime configuration | Classification |
+|---|---|---|
+| `meta-app-id` | `META_APP_ID` | Provider application identifier |
+| `meta-app-secret` | `META_APP_SECRET` | Secret |
+| `meta-redirect-uri` | `META_REDIRECT_URI` | Approved callback configuration |
+| `meta-webhook-verify-token` | `META_WEBHOOK_VERIFY_TOKEN` | Secret |
+| `meta-graph-api-version` | `META_GRAPH_API_VERSION` | Version policy |
+| `meta-login-config-id` | `META_LOGIN_CONFIG_ID` | Provider configuration identifier |
+| `meta-marketing-api-version` | `META_MARKETING_API_VERSION` | Separate Marketing API version policy |
+| `meta-token-encryption-keyring` | `META_TOKEN_ENCRYPTION_KEYRING` | Dedicated 256-bit AES keyring |
+| `meta-token-encryption-active-key-id` | `META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID` | Key selector |
+
+The runtime schema validates the complete Meta app configuration atomically. Partial provider snapshots fail closed; revocation removes cached values from the API process. Meta token keys must be distinct from MFA encryption and audit-signing key material. Graph API version selection is explicit and centrally governed; Marketing API version selection remains separate.
+
+The Meta route layer resolves the configuration after the MAC pre-handler on each request. This is required for rotation and revocation to take effect without redeployment; capturing provider configuration at application startup would make runtime secret changes ineffective.
+
+The values above are configuration identifiers, not evidence that a Meta app, Business Portfolio, business verification, redirect-domain verification, App Review or Tech Provider approval has been completed.
