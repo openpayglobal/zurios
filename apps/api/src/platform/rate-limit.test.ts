@@ -82,3 +82,17 @@ test("uses a fixed-window expiry and retries a concurrent first-write duplicate 
   assert.equal(attempts, 2);
   assert.equal(response.statusCode, 200);
 });
+
+test("applies tighter budgets to refresh and workspace switching", async () => {
+  const { db } = fakeDb(31);
+  const refresh = reply();
+  await enforceApiRateLimit(db, request("POST", "/auth/refresh"), refresh);
+  assert.equal(refresh.statusCode, 429);
+  assert.equal(refresh.headers.get("x-ratelimit-limit"), "30");
+
+  const { db: switchDb } = fakeDb(21);
+  const workspaceSwitch = reply();
+  await enforceApiRateLimit(switchDb, request("POST", "/auth/workspace/switch"), workspaceSwitch);
+  assert.equal(workspaceSwitch.statusCode, 429);
+  assert.equal(workspaceSwitch.headers.get("x-ratelimit-limit"), "20");
+});
