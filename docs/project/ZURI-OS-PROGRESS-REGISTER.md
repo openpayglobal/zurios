@@ -140,3 +140,57 @@ At this checkpoint, the identity-first multi-workspace foundation and PR #14 pub
 
 
 **Cookie CSRF Origin hardening (2026-11-20):** source review found that the PR #14 MeBuMIP API checked the CSRF cookie/header and token-derived value for unsafe cookie-authenticated requests but did not enforce the request Origin. Updated `apps/mebumip-api/src/auth.ts` to require an explicit exact-match Origin in configured `corsOrigins` for unsafe cookie-authenticated requests. Updated the MongoDB-backed integration test to reject missing and hostile Origin values, accept the configured development Origin, and include Origin in the subsequent MFA cookie step-up. Commits: `7141cd02c4ba445e2bbfb7f7b338dd2ab1906030`, `7377310f2c915add94b87b1b47739696486bf3aa`, `57206a26311d9b9ff455984f8f8fc6e2f34f2c49`. Verification subsequently completed successfully on code/test head `0fc31fb9d91c2bd3be27cb227871c5bb5629257a`: full monorepo CI run [44865289761](https://github.com/openpayglobal/zurios/actions/runs/44865289761) passed (replica-set startup, OpenAPI validation, route drift, docs mirror check, typecheck, tests and build), and MeBuMIP Phase 1 run [44865289773](https://github.com/openpayglobal/zurios/actions/runs/44865289773) passed (API typecheck/tests/build and web typecheck/build). These runs verify the code/test changes; this progress-register-only follow-up commit itself must not be described as tested until its triggered checks complete. The integration acceptance plan now records this hardening and its release verification gate.
+
+
+## 30 November 2026 — whole-repository audit and integrated implementation checkpoint
+
+**Working candidate:** PR #18 branch `feat/mac-secrets-user-workflow-v2`, exact source head at this register update: `0f4f7f111bf2a4d5f427461463b644e33464c856`. The repository tree currently enumerates 237 tracked files. Review covered the API/authentication and workspace paths, platform administration and MAC runtime-secret delivery, MeBuMIP API and customer workspace, Meta provider modules, core-platform services, frontend surfaces, integration tests, OpenAPI contracts and ecosystem documentation. This is a source-level engineering audit, not an independent security certification or production acceptance.
+
+### Implemented in the current candidate
+
+1. **Global identity and customer workspace**
+   - CustomerWorkspace is wired into the MeBuMIP app, reads active memberships from the authenticated API, selects the callback tenant only if it is in the authorized membership list, and supports business profile, team membership and invitation flows.
+   - Tenant profile mutation and audit append use a single MongoDB transaction. Team invitations require a recent MFA step-up.
+2. **Meta Objective A foundation**
+   - Ported the latest PR #14 Meta Graph API client, OAuth state, token vault, OAuth service, connection lifecycle, asset discovery, routes and associated tests into the PR #18 candidate.
+   - Registered Meta routes, added tenant-scoped MongoDB uniqueness/TTL indexes and OpenAPI contracts, and added strict per-operation rate-limit budgets.
+   - Customer workspace now starts the real OAuth flow after MFA step-up, returns to the authorized workspace, lists connections, discovers Facebook Pages/linked Instagram Business accounts and supports MFA-protected disconnect.
+   - MAC-delivered Meta credentials are resolved per request after runtime-secret refresh; routes do not capture startup configuration. Fastify default request logging is disabled because OAuth callback query strings contain one-time codes/state.
+3. **MAC runtime secret control**
+   - Added Meta app ID/secret, redirect URI, webhook verification token, Graph/Marketing API versions, Login Config ID and a dedicated Meta token keyring to MAC runtime delivery.
+   - Partial Meta secret snapshots fail closed. The dedicated token keyring must be distinct from MFA encryption and audit-signing material. Readiness output is metadata-only.
+4. **API abuse controls**
+   - Added a MongoDB-backed distributed global rate limiter to the Zuri OS API and strengthened MeBuMIP route budgets for login, MFA, Meta OAuth, asset discovery and connection revocation.
+   - Added tests for 429 responses and concurrent first-counter creation races.
+5. **CI test-infrastructure repair**
+   - Diagnosed replica-set integration failures caused by MongoDB advertising its container hostname to tests running on the host. The CI workflow now initializes the replica set with `localhost:27017`.
+   - Corrected the MeBuMIP integration test to use `MONGODB_TEST_URI` (with `MONGODB_URI` fallback), so the database-backed auth/invitation/tenant-isolation suite is no longer silently skipped in CI.
+6. **Documentation and contract coverage**
+   - Added Meta Graph API client/integration guides and indexed them in `docs/README.md`.
+   - Updated MeBuMIP progress, customer journey and MAC secret-management documentation. Synchronized the product progress mirror.
+   - Expanded the MeBuMIP OpenAPI contract for OAuth, connection and Page/Instagram asset routes.
+
+### Audit findings and corrections recorded
+
+- Removed unsafe `any` annotations from the platform workspace-selection path, MeBuMIP reply helpers, core-platform integration fixtures and the MAC frontend's API view models.
+- Corrected the customer connection projection to use granted scopes and connection creation timestamps.
+- Fixed request-scoped Meta configuration resolution so MAC rotation/revocation takes effect without a redeployment; added a route-level regression test.
+- Added explicit comments and tests for the platform workspace authorization recheck, fail-closed provider-denial branch and SHA-256 digest of 256-bit random OAuth state. The latter is a high-entropy one-time bearer state, not a human password.
+- Preserved audit transaction semantics by adding `withAuditTransaction` to the MeBuMIP audit service and importing audit verification from the correct audit-service module.
+
+### CI and deployment state
+
+- Earlier exact-head CI failures exposed issues in sequence: MongoDB replica-set hostname, skipped integration suite, Meta route typing/imports, malformed rate-limit path matching and incomplete MAC infrastructure response types. Corrections are committed; do not treat an earlier green CodeQL run as evidence that the current head's full CI passes.
+- Exact-head CI and CodeQL for `0f4f7f111bf2a4d5f427461463b644e33464c856` were **in progress** at this update. Record them as verified only after both workflows finish successfully.
+- No Vercel deployment for the latest candidate SHA has been verified. The previously observed production API `module_not_found` deployment and Vercel deployment visibility/rate-limit restrictions remain separate blockers. GitHub CI success does not establish a Vercel build, live health check, alias correctness or production readiness.
+- PR #18 remains open; PR #13 and PR #14 remain separate open branches. No merge, migration apply, production promotion or live Meta authorization has been performed.
+
+### Remaining acceptance gates — do not mark complete
+
+- Exact-head full CI, MeBuMIP CI and CodeQL; resolve all current inline security review threads based on code evidence and test results.
+- Semantic reconciliation of the latest PR #13/#14 changes with PR #18. PR #14's current head and the PR #15 integration base have diverged substantially; Meta-specific files have been ported, but the entire branch histories must not be assumed equivalent. Preserve the stronger audit chain, MFA/session, CSRF, authorization and core-platform changes.
+- Vercel preview builds for both `zurios` and `zurios-api`, Node 22 verification, production API module resolution, health/readiness checks, domain/alias verification and runtime-secret refresh/rotation smoke tests.
+- Independent production KMS/OIDC role and key custody validation; verified email delivery; immutable external audit archive; backup/restore and disaster-recovery drill; threat-model and tenant-isolation acceptance.
+- Meta Business Portfolio/developer app creation, business and domain verification, App Review/Tech Provider approvals and real credentials. Webhook verification/inbox/replay, publishing, inbox/comments, insights, advertising, WhatsApp and external integrations remain outstanding. Meta Objective A is not complete; Objectives B–E remain phase-gated.
+
+**Status rule:** implementation present is not the same as CI-verified, deployed, production-configured or complete. Keep the release blocked until each named gate is independently verified.
