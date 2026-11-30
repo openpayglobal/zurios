@@ -36,7 +36,7 @@ export async function getMeBuMIPApiBase(): Promise<string> {
         const runtime = await response.json();
         const origin = runtime?.apiOrigins?.mebumip;
         const approvedOrigins = runtime?.allowedOrigins;
-        if (!isPreviewDeployment && isExactHttpsOrigin(origin) && Array.isArray(approvedOrigins) && approvedOrigins.includes(window.location.origin)) {
+        if (deploymentEnvironment === "production" && isExactHttpsOrigin(origin) && Array.isArray(approvedOrigins) && approvedOrigins.includes(window.location.origin)) {
           cachedBase = origin;
         }
       }
