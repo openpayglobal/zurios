@@ -157,6 +157,7 @@ app.addHook("onRequest", async (request, reply) => {
 if (config.MONGODB_URI) {
   mongo = new MongoClient(config.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 });
   database = mongo.db(config.MONGODB_DATABASE);
+  // Install shared MongoDB-backed budgets before route plugins register handlers.
   registerDatabaseRateLimit(app, database);
   registerMetaRoutes(app, database);
   registerAuthRoutes(app, database);
