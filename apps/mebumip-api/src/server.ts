@@ -34,15 +34,20 @@ await app.register(helmet);
 await app.register(cors, {
   origin: (origin, callback) => {
     if (!origin) return callback(null, true);
-    if (Date.now() - allowedOriginsCacheAt > 5_000) {
-      allowedOriginsCacheAt = Date.now();
-      void getMacRuntimeConfig(true).then((runtime) => {
-        if (runtime) allowedOriginsCache = runtime.allowedOrigins;
-      }).catch((error) => {
-        app.log.warn({ err: error }, "MAC origin refresh failed; retaining last known-good origin list");
-      });
+    if (Date.now() - allowedOriginsCacheAt <= 5_000) {
+      return callback(null, allowedOriginsCache.includes(origin));
     }
-    callback(null, allowedOriginsCache.includes(origin));
+    allowedOriginsCacheAt = Date.now();
+    void getMacRuntimeConfig(true).then((runtime) => {
+      if (runtime) {
+        allowedOriginsCache = runtime.allowedOrigins;
+        corsOrigins.splice(0, corsOrigins.length, ...runtime.allowedOrigins);
+      }
+      callback(null, allowedOriginsCache.includes(origin));
+    }).catch((error) => {
+      app.log.warn({ err: error }, "MAC origin refresh failed; retaining last known-good origin list");
+      callback(null, allowedOriginsCache.includes(origin));
+    });
   },
   credentials: true,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -54,13 +59,13 @@ await app.register(cors, {
 app.addHook("preHandler", async (request) => {
   if (request.url.startsWith("/health/live") || Date.now() - lastRuntimeRefreshAt <= 5_000) return;
   lastRuntimeRefreshAt = Date.now();
-  const oidcHeader = request.headers["x-vercel-oidc-token"];
   try {
     const runtime = await getMacRuntimeConfig(true);
     if (!runtime) throw new Error("MAC_RUNTIME_CONFIG_UNAVAILABLE");
     // Apply a validated full snapshot; missing IDs clear revoked secrets.
     applyMacRuntimeSecrets(runtime.secrets ?? {});
     allowedOriginsCache = runtime.allowedOrigins;
+    corsOrigins.splice(0, corsOrigins.length, ...runtime.allowedOrigins);
     allowedOriginsCacheAt = Date.now();
   } catch (error) {
     if (process.env.VERCEL_ENV === "production") {
