@@ -390,3 +390,11 @@ Verified the exact branch-scoped `VITE_DEMO_PASSWORD` against the three stored A
 - MAC bootstrap fetches are bounded by five seconds. The Vite build exposes only the deployment environment through `VITE_VERCEL_ENV`.
 - Source commit `4e7ce48bcc01cce65198fb9ca49c67c5bf5bff78` passed lint, typecheck, tests and build. A Preview API origin is still an explicit Vercel setting until MAC gains environment-scoped Preview origins.
 - Full findings are in `docs/security/PROJECT-WIDE-AUDIT-2026-11.md`.
+
+
+### Latest audit verification — 29 November 2026
+
+- Frontend API-origin isolation source commit `4e7ce48bcc01cce65198fb9ca49c67c5bf5bff78` passed exact-head Full CI run `46346482907`.
+- Latest branch head `66541dda68b2ce6b7019989dbed2af7fc99cba7a` passed push CI run `46346705400` and PR CI run `46346699256`; both completed OpenAPI validation, route drift, docs mirrors, lint, typecheck, tests and build.
+- All four Vercel checks on the latest branch head are blocked by `build-rate-limit`. The last checkpoint with all four Vercel deployment checks green is `d30c414c2d3a6480ac41dc237374dcf05e671ed2`.
+- Runtime log access remains 403 Forbidden, so deployed health/readiness and authenticated flows are not accepted. See `docs/security/PROJECT-WIDE-AUDIT-2026-11.md` for the current evidence and remaining gates.
