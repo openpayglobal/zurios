@@ -341,21 +341,65 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     const parsed = z.object({ token: z.string().min(40).max(200), email: z.string().email().max(254), password: z.string().min(12).max(256), displayName: z.string().trim().min(2).max(100) }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST" });
     const email = parsed.data.email.trim().toLowerCase();
-    const invitation = await db.collection("platformAdminInvitations").findOne({ tokenHash: hashToken(parsed.data.token), email, acceptedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: new Date() } });
-    if (!invitation || !["platform_admin", "platform_operator", "platform_auditor"].includes(String(invitation.role))) return reply.code(404).send({ error: "PLATFORM_ADMIN_INVITATION_INVALID_OR_EMAIL_MISMATCH" });
-    if (await db.collection("users").findOne({ normalizedEmail: email })) return reply.code(409).send({ error: "EMAIL_ALREADY_REGISTERED_USE_ACCEPT" });
+    const passwordHash = await hashPassword(parsed.data.password);
     const now = new Date();
-    const created = await db.collection("users").insertOne({ normalizedEmail: email, displayName: parsed.data.displayName, passwordHash: await hashPassword(parsed.data.password), platformRole: invitation.role, platformAdminStatus: "active", status: "active", platformAdminInvitedAt: invitation.createdAt, platformAdminAcceptedAt: now, createdAt: now, updatedAt: now });
+    const session = db.client.startSession();
+    let createdUserId = "";
+    let createdRole: string | undefined;
     try {
-      const accepted = await db.collection("platformAdminInvitations").updateOne({ _id: invitation._id, acceptedAt: { $exists: false }, revokedAt: { $exists: false } }, { $set: { acceptedAt: now, acceptedBy: String(created.insertedId) }, $unset: { pendingKey: "" } });
-      if (accepted.modifiedCount !== 1) throw new Error("PLATFORM_ADMIN_INVITATION_ALREADY_USED");
-      await appendAuditEvent(db, { actorUserId: String(created.insertedId), action: "platform.admin.invitation.registration.completed", targetType: "platform_admin", targetId: String(created.insertedId), outcome: "success", correlationId: request.id, metadata: { role: String(invitation.role) } });
+      await session.withTransaction(async () => {
+        const invitation = await db.collection("platformAdminInvitations").findOne({
+          tokenHash: hashToken(parsed.data.token),
+          email,
+          acceptedAt: { $exists: false },
+          revokedAt: { $exists: false },
+          expiresAt: { $gt: now },
+        }, { session });
+        if (!invitation || !["platform_admin", "platform_operator", "platform_auditor"].includes(String(invitation.role))) {
+          throw new Error("PLATFORM_ADMIN_INVITATION_INVALID_OR_EMAIL_MISMATCH");
+        }
+        if (await db.collection("users").findOne({ normalizedEmail: email }, { session })) {
+          throw new Error("EMAIL_ALREADY_REGISTERED_USE_ACCEPT");
+        }
+        const created = await db.collection("users").insertOne({
+          normalizedEmail: email,
+          displayName: parsed.data.displayName,
+          passwordHash,
+          platformRole: invitation.role,
+          platformAdminStatus: "active",
+          status: "active",
+          platformAdminInvitedAt: invitation.createdAt,
+          platformAdminAcceptedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        }, { session });
+        createdUserId = String(created.insertedId);
+        createdRole = String(invitation.role);
+        const accepted = await db.collection("platformAdminInvitations").updateOne(
+          { _id: invitation._id, acceptedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: now } },
+          { $set: { acceptedAt: now, acceptedBy: createdUserId }, $unset: { pendingKey: "" } },
+          { session },
+        );
+        if (accepted.modifiedCount !== 1) throw new Error("PLATFORM_ADMIN_INVITATION_ALREADY_USED");
+        await appendAuditEventInTransaction(db, {
+          actorUserId: createdUserId,
+          action: "platform.admin.invitation.registration.completed",
+          targetType: "platform_admin",
+          targetId: createdUserId,
+          outcome: "success",
+          correlationId: request.id,
+          metadata: { role: createdRole },
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
     } catch (error) {
-      await db.collection("platformAdminInvitations").updateOne({ _id: invitation._id, acceptedBy: String(created.insertedId) }, { $unset: { acceptedAt: "", acceptedBy: "" } });
-      await db.collection("users").deleteOne({ _id: created.insertedId });
+      if (error instanceof Error && error.message === "PLATFORM_ADMIN_INVITATION_INVALID_OR_EMAIL_MISMATCH") return reply.code(404).send({ error: error.message });
+      if (error instanceof Error && error.message === "EMAIL_ALREADY_REGISTERED_USE_ACCEPT") return reply.code(409).send({ error: error.message });
+      if (error instanceof Error && error.message === "PLATFORM_ADMIN_INVITATION_ALREADY_USED") return reply.code(409).send({ error: error.message });
       throw error;
+    } finally {
+      await session.endSession();
     }
-    return reply.code(201).send({ status: "registered", userId: String(created.insertedId), role: invitation.role, note: "Sign in to access the platform administrator console." });
+    return reply.code(201).send({ status: "registered", userId: createdUserId, role: createdRole, note: "Sign in to access the platform administrator console." });
   });
   app.get("/v1/auth/me", async (request, reply) => {
     const resolved = await resolvePrincipal(db, request);
