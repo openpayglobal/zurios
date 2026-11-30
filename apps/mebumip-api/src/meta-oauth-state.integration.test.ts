@@ -26,7 +26,7 @@ test("Meta OAuth state is hashed, tenant/session-bound, single-use and audited",
     const context = { tenantId: "tenant-001", userId: "user-001", sessionId: "session-001", redirectUri, requestedScopes: ["pages_show_list", "instagram_basic"] };
     const created = await service.create(context, "oauth-create-1");
     assert.equal(created.state.length, 43);
-    const hash = createHmac("sha256", stateHashSecret).update(created.state).digest("hex");
+    const hash = createHmac("sha256", stateHashSecret).update("zuri:meta-oauth-state:v1\\0", "utf8").update(created.state, "utf8").digest("hex");
     const stored = await db.collection("metaOAuthStates").findOne({ stateHash: hash });
     assert.ok(stored);
     assert.equal(JSON.stringify(stored).includes(created.state), false);
