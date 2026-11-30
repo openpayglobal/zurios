@@ -474,9 +474,30 @@ export function registerAdminRoutes(app: FastifyInstance, db: Db): void {
     const { invitationId } = request.params as { invitationId: string };
     if (!ObjectId.isValid(invitationId)) return reply.code(400).send({ error: "INVALID_INVITATION_ID" });
     const revokedAt = new Date();
-    const result = await db.collection("platformAdminInvitations").updateOne({ _id: new ObjectId(invitationId), acceptedAt: { $exists: false }, revokedAt: { $exists: false } }, { $set: { revokedAt, revokedBy: resolved.principal.userId }, $unset: { pendingKey: "" } });
-    if (!result.matchedCount) return reply.code(404).send({ error: "PENDING_PLATFORM_ADMIN_INVITATION_NOT_FOUND" });
-    await appendAuditEvent(db, { actorUserId: resolved.principal.userId, action: "platform.admin.invitation.revoked", targetType: "platform_admin_invitation", targetId: invitationId, outcome: "success", correlationId: request.id });
+    const session = db.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const result = await db.collection("platformAdminInvitations").updateOne(
+          { _id: new ObjectId(invitationId), acceptedAt: { $exists: false }, revokedAt: { $exists: false } },
+          { $set: { revokedAt, revokedBy: resolved.principal.userId }, $unset: { pendingKey: "" } },
+          { session },
+        );
+        if (!result.matchedCount) throw new Error("PENDING_PLATFORM_ADMIN_INVITATION_NOT_FOUND");
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "platform.admin.invitation.revoked",
+          targetType: "platform_admin_invitation",
+          targetId: invitationId,
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "PENDING_PLATFORM_ADMIN_INVITATION_NOT_FOUND") return reply.code(404).send({ error: error.message });
+      throw error;
+    } finally {
+      await session.endSession();
+    }
     return reply.code(204).send();
   });
   app.post("/v1/mac/admin-invitations/accept", async (request, reply) => {
