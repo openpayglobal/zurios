@@ -11,6 +11,7 @@ import { registerDatabaseRateLimit } from "./rate-limit.js";
 import { registerTenantMemberRoutes } from "./tenant-members.js";
 import { registerCustomerWorkflowRoutes } from "./customer-workflow.js";
 import { registerInfrastructureRoutes } from "./infrastructure.js";
+import { registerMetaRoutes } from "./meta-routes.js";
 import { getMacRuntimeConfig } from "./runtime-config-client.js";
 
 const app = Fastify({
@@ -154,6 +155,7 @@ if (config.MONGODB_URI) {
   mongo = new MongoClient(config.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 });
   database = mongo.db(config.MONGODB_DATABASE);
   registerDatabaseRateLimit(app, database);
+  registerMetaRoutes(app, database);
   registerAuthRoutes(app, database);
   registerTenantMemberRoutes(app, database);
   registerAdminRoutes(app, database);
@@ -163,8 +165,6 @@ if (config.MONGODB_URI) {
   app.log.warn("MONGODB_URI is not configured; readiness will remain unavailable");
 }
 
-// Meta product routes remain disabled until provider-specific token, webhook,
-// consent and audit controls have passed their acceptance tests.
 app.setNotFoundHandler((_request, reply) => {
   return reply.code(404).send({ error: "NOT_FOUND", correlationId: reply.request.id });
 });
