@@ -1147,11 +1147,11 @@ paths:
                         oneOf:
                           - {type: string, format: uri}
                           - {type: "null"}
-                      supportEmail: {type: string, format: email, nullable: true}
-                      supportUrl: {type: string, format: uri, nullable: true}
-                      defaultLocale: {type: string, nullable: true}
-                      defaultCurrency: {type: string, pattern: "^[A-Z]{3}$", nullable: true}
-                      timezone: {type: string, nullable: true}
+                      supportEmail: {type: [string, "null"], format: email}
+                      supportUrl: {type: [string, "null"], format: uri}
+                      defaultLocale: {type: [string, "null"]}
+                      defaultCurrency: {type: [string, "null"], pattern: "^[A-Z]{3}$"}
+                      timezone: {type: [string, "null"]}
         "400": {description: Invalid conditional request header}
         "304": {description: Configuration has not changed}
         "503": {description: Runtime configuration is temporarily unavailable}
