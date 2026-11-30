@@ -77,7 +77,8 @@ test("MongoDB-backed auth, invitation lifecycle and tenant isolation", { skip: !
   assert.equal(typeof persistedMfaUser?.mfaSecretEncrypted, "string");
   const persistedMfaSecret = decryptMfaSecret(persistedMfaUser!.mfaSecretEncrypted as string);
   assert.equal(persistedMfaSecret, setup.json().secret);
-  const stepUpTotpCode = generateTotpCode(persistedMfaSecret);
+  const nextTotpStep = Math.floor(Date.now() / 30_000) + 1;
+  const stepUpTotpCode = generateTotpCode(persistedMfaSecret, nextTotpStep * 30_000);
   assert.equal(verifyTotp(persistedMfaSecret, stepUpTotpCode), true);
   const cookieStepUp = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers: { cookie: cookieHeader, "x-csrf-token": decodeURIComponent(csrfCookie), origin: "http://localhost:5174" }, payload: { code: stepUpTotpCode } });
   assert.equal(cookieStepUp.statusCode, 200, JSON.stringify(cookieStepUp.json()));
