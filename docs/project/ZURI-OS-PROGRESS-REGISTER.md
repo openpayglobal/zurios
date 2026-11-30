@@ -199,3 +199,35 @@ At this checkpoint, the identity-first multi-workspace foundation and PR #14 pub
 ### PR #13 / PR #14 changed-path recheck — 30 November 2026
 
 The current GitHub changed-file inventory reports 54 paths in PR #13 and 122 in PR #14, 53 shared paths and one PR #13-only path (`apps/mebumip-api/src/audit-service.ts`). That path is included in PR #14 and the PR #18 candidate tree; all 54 PR #13 changed paths are present in the candidate tree. This supersedes the older 15-path PR #13-only count. Path presence does not prove semantic equivalence; overlapping auth/MFA/CSRF/audit/core-platform code still requires regression review.
+
+
+## 30 November 2026 — holistic source and infrastructure continuation
+
+### Completed in source on the current feature branch
+
+- Corrected Meta app ID and Graph/Marketing API version regexes that were rejecting valid configuration.
+- Fixed strict platform-admin registration rate-budget precedence so the three-attempt policy is not shadowed by the broader eight-attempt policy.
+- Fixed the MeBuMIP MFA recovery-code MongoDB aggregation variable from $recoveryHash to $$recoveryHash, restoring one-time recovery-code consumption.
+- Reworked OAuth state storage to use a domain-separated HMAC keyed by the Meta app secret; no raw state is stored or logged.
+- Corrected workspace-selection integration tests to use fresh one-time selection challenges and distinct recovery codes for MFA login and privileged step-up.
+- Corrected the platform-denial audit assertion to expect both denied mutations to be recorded.
+- Added MeBuMIP Production database bootstrap from the MAC runtime endpoint using the function's own Vercel OIDC identity. The URI is service-bound, Atlas-SRV-only, credentialed, TLS-required, and never logged.
+- Updated MAC infrastructure inventory to display the current KMS signing key IDs and actual lifecycle states rather than hardcoding “Provisioned” for every item.
+- Re-indexed all 45 documentation files; the docs/README.md index has no missing relative links or unindexed documentation files.
+
+### Infrastructure evidence — read-only except KMS rotation
+
+- Four Vercel KMS issuers have active signing keys and Production project grants. The session JWT and audit signing issuers were rotated; new active key IDs are 4c3bb914-5e1a-4f35-8ee6-254ee81c2995 and dcd4febe-dcb8-44c5-b05f-40cfebebdfec. The old keys are in the configured one-hour revocation grace period.
+- The Vercel KMS summary list omitted nested key/policy data; detailed issuer inspection confirmed existing keys and grants. No new project grants were created.
+- zurios-api currently has Preview-scoped feature-branch environment variables but no Production environment variables. zuri-mebumip-api has no project environment variables. The MeBuMIP source bootstrap can fetch mebumip-mongodb-uri from MAC, but the MAC AWS KMS envelope vault is not configured and no such secret has been registered.
+- The MAC API itself still needs its own bootstrap MongoDB URI and required JWT issuer/audience settings before it can read the database-backed MAC vault.
+- Atlas remains a Free cluster; there is no populated zuri_os or zuri_mebumip database, and the network access list still contains 0.0.0.0/0. No Atlas changes were made.
+
+### Verification and release state
+
+- The exact latest source head is subject to fresh CI and CodeQL verification. Previous runs exposed the test issues recorded above; do not reuse an earlier green result as proof for the latest commit.
+- The frontend Preview was READY on an earlier commit; the API Preview was ERROR on an earlier commit. No Vercel deployment for the latest candidate head has been verified.
+- PR #18 remains draft and unmerged. PR #15 remains the integration branch for the PR #13/#14 reconciliation. No PR merge, production promotion, Atlas migration, Meta authorization or provider credential creation was performed.
+- Remaining release gates: exact-head CI/CodeQL; successful API/frontend previews and live health checks; AWS OIDC/STS/KMS provisioning; production Atlas replica set, backups/PITR and network restriction; Vercel Production bootstrap variables for MAC; MAC-to-MeBuMIP live OIDC/secret-delivery acceptance; independent security review and restore drill; Meta business/app approvals and real provider credentials.
+
+**Status:** source implementation has advanced; production remains blocked and unaccepted. Do not mark Phase 1, MeBuMIP Objective A or the ecosystem release complete until the external gates above pass.
