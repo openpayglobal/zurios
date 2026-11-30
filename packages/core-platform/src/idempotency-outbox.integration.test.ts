@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {MongoClient} from "mongodb";
+import {MongoClient, type ClientSession} from "mongodb";
 import {runIdempotentMutation,IdempotencyConflictError} from "./idempotency-service.js";
-import {appendOutboxEvent,dispatchOutboxBatch,replayDeadLetterEvent,consumeEventOnce,createMongoEventBusPublisher} from "./outbox-service.js";
+import {appendOutboxEvent,dispatchOutboxBatch,replayDeadLetterEvent,consumeEventOnce,createMongoEventBusPublisher,type PlatformEventEnvelope} from "./outbox-service.js";
 
 const uri=process.env.MONGODB_TEST_URI;
 test("idempotency, audit-compatible outbox and delivery lifecycle are transactional",{skip:!uri},async()=>{
@@ -18,7 +18,7 @@ test("idempotency, audit-compatible outbox and delivery lifecycle are transactio
   await db.collection("outbox_events").createIndex({status:1,availableAt:1,occurredAt:1});
   const input={tenantId:"tenant-a",actorId:"user-a",operation:"tenant.resource.create",key:"idem-test-0001",request:{name:"Example",nested:{b:2,a:1}}};
   let executions=0;
-  const work=async(session:any)=>{
+  const work=async(session:ClientSession)=>{
    executions++;
    await db.collection("test_resources").insertOne({tenantId:"tenant-a",name:"Example"},{session});
    await appendOutboxEvent(db,session,{tenantId:"tenant-a",eventType:"resource.created",aggregateType:"resource",aggregateId:"resource-a",payload:{name:"Example"},correlationId:"request-a"});
@@ -33,7 +33,7 @@ test("idempotency, audit-compatible outbox and delivery lifecycle are transactio
 
   const concurrentInput={...input,key:"idem-concurrent-001",operation:"tenant.resource.concurrent"};
   let concurrentExecutions=0;
-  const concurrentWork=async(session:any)=>{
+  const concurrentWork=async(session:ClientSession)=>{
    concurrentExecutions++;
    await new Promise(resolve=>setTimeout(resolve,25));
    await db.collection("test_resources").insertOne({tenantId:"tenant-a",name:"Concurrent"},{session});
@@ -72,10 +72,10 @@ test("idempotency, audit-compatible outbox and delivery lifecycle are transactio
   assert.equal(await db.collection("outbox_events").countDocuments({status:"published"}),2);
   assert.equal(await db.collection("platform_events").countDocuments({}),2);
 
-  const sourceEvent=await db.collection("platform_events").findOne({eventType:"resource.created"});
+  const sourceEvent=await db.collection<PlatformEventEnvelope>("platform_events").findOne({eventType:"resource.created"});
   assert.ok(sourceEvent);
   let consumerEffects=0;
-  const consume=()=>consumeEventOnce(db,"analytics-projection-v1",sourceEvent as any,async session=>{
+  const consume=()=>consumeEventOnce(db,"analytics-projection-v1",sourceEvent!,async session=>{
    consumerEffects++;
    await db.collection("consumer_effects").insertOne({consumerId:"analytics-projection-v1",eventId:sourceEvent!.eventId},{session});
   });
