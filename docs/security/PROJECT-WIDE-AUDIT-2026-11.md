@@ -116,3 +116,48 @@ A green build or deployment status is not runtime acceptance. No external resour
 7. Obtain owner approval before any Production promotion, paid infrastructure change or live Meta provider action.
 
 **Original report created at `b4a413cd2031e5c388488df193a636b4d9b4f7ed`; infrastructure and execution-order evidence last revised at `38f40f22ca00cc171f6542240753b956b53940a7`. This is a rolling audit checkpoint, not a declaration that every planned Zuri OS product or every Production control is complete.**
+
+
+## 30 November 2026 — follow-up whole-project audit
+
+### Surfaces re-reviewed
+
+Repository tree: 237 tracked files at this checkpoint. Focused review included:
+- Zuri OS API authentication, global identity, workspace selection/switching, tenant membership validity and platform administration.
+- MAC infrastructure inventory, runtime configuration, secret-vault delivery and secret metadata UI.
+- MeBuMIP authentication/MFA, audit service, tenant invitations, customer onboarding, Meta OAuth and provider asset services.
+- Core-platform ABAC, membership, audit, idempotency/outbox, session and tenant services.
+- Zuri OS and MeBuMIP web surfaces, API view models and navigation.
+- OpenAPI contracts, MongoDB indexes, CI workflows, integration tests and ecosystem documentation.
+
+### Findings fixed in the candidate branch
+
+| Finding | Correction | Verification still required |
+|---|---|---|
+| Replica-set CI advertised a Docker-only hostname | CI explicitly initiates the replica set with `localhost:27017` | Exact-head integration run |
+| MeBuMIP integration suite used the wrong environment variable and could be skipped | Tests use `MONGODB_TEST_URI` with `MONGODB_URI` fallback | Confirm tests execute and pass on exact head |
+| Custom global rate-limit logic was not obvious from individual route handlers | Added global MongoDB-backed limiter hooks and stricter route policies; tested 429 and concurrent counter creation | Exact-head CI; inline CodeQL review |
+| Meta configuration was captured at route registration | Resolve provider services per request after MAC runtime-secret refresh; test configuration changes after route registration | Exact-head tests and live MAC rotation smoke test |
+| OAuth callback query strings could appear in Fastify default request logs | Disable default request logging; retain explicit route-template-only response logging | Code review and deployed log inspection |
+| Meta OAuth/asset foundation was missing from PR #18's integration snapshot | Ported Meta transport, OAuth state, token vault, connections, asset discovery, routes, tests, indexes and OpenAPI | Exact-head CI and provider integration acceptance |
+| Customer workspace Meta control was a placeholder | UI now performs MFA step-up, OAuth start, connection listing, asset discovery and disconnect | Browser E2E and live Meta app prerequisites |
+| MAC frontend API response models used unsafe `any` | Added explicit infrastructure/runtime and row view models | Exact-head typecheck |
+| Tenant connection summaries returned wrong scope/timestamp fields | Project `grantedScopes` and connection creation timestamp | API integration tests |
+| MeBuMIP route code imported audit helpers from the wrong module after audit-service separation | Added transaction-coupled audit helper to `audit-service.ts`; moved verification imports there | Exact-head typecheck/tests |
+
+### Security reasoning recorded
+
+- Platform workspace selection is a client choice only; the server independently rechecks active platform grants and active global identity before creating a platform session.
+- A Meta provider denial query parameter is fail-closed: the one-time OAuth state is consumed and no connection/token is created.
+- OAuth state is generated from 32 cryptographically random bytes (256 bits); SHA-256 is used as a one-way database lookup digest. It is not a password hash.
+- The custom rate limiter is deliberately MongoDB-backed to enforce shared budgets across horizontally scaled Vercel instances. It is not equivalent to a per-process in-memory limiter.
+
+### Residual risks and release blockers
+
+- PR #13, PR #14, PR #15 and PR #18 branch history remains divergent. Porting Meta modules reduces a feature gap but does not replace full semantic merge/reconciliation. Audit-chain continuity, CSRF/origin enforcement, MFA recovery, membership validity, platform-admin checks and core-platform services require combined regression acceptance.
+- Exact-head CI and CodeQL were still running at the audit checkpoint. Older failures must not be reported as fixed until the latest commit's runs pass.
+- No latest-SHA Vercel preview, production health check, alias/domain validation or runtime-secret rotation test is established. Production API module resolution and deployment access/rate-limit issues remain unresolved.
+- Production KMS/OIDC and HSM custody, external immutable audit archive, email delivery, backup/restore, threat model, independent tenant-isolation review and disaster-recovery acceptance remain open.
+- Meta OAuth and Page/Instagram asset discovery are a foundation only. No real Meta app/portfolio credentials or App Review approvals have been confirmed. Webhooks, publishing, inbox/comments, insights, ads, WhatsApp and third-party integrations remain unimplemented or gated.
+
+**Conclusion:** this checkpoint records implementation and remediation work, not a passed security audit. No compliance certification, production readiness or completion claim is made.
