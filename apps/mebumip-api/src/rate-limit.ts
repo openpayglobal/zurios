@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 
 const POLICIES = [
   { match: (path: string) => path === "/v1/platform/bootstrap", limit: 3, windowMs: 60 * 60_000 },
-  { match: (path: string) => path === "/v1/auth/login" || path === "/v1/auth/register" || path === "/v1/auth/register-platform-admin" || path === "/v1/auth/password/recovery" || path === "/v1/auth/password/reset", limit: 8, windowMs: 15 * 60_000 },
+  { match: (path: string) => path === "/v1/auth/login" || path === "/v1/auth/register" || path === "/v1/auth/password/recovery" || path === "/v1/auth/password/reset", limit: 8, windowMs: 15 * 60_000 },
   { match: (path: string) => path === "/v1/auth/step-up" || path === "/v1/auth/mfa/enable" || path === "/v1/auth/mfa/verify" || path === "/v1/auth/mfa/disable", limit: 8, windowMs: 5 * 60_000 },
   { match: (path: string) => path === "/v1/auth/mfa/setup" || path === "/v1/auth/mfa/reset" || path === "/v1/auth/register-platform-admin" || path === "/v1/platform/bootstrap", limit: 3, windowMs: 60 * 60_000 },
   { match: (path: string) => path === "/v1/auth/refresh", limit: 30, windowMs: 60_000 },
