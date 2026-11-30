@@ -36,6 +36,8 @@ export interface MetaOAuthStateServiceOptions {
   allowInsecureLocalhost?: boolean;
 }
 
+// OAuth state is 256 bits of crypto-random entropy, not a user password.
+// SHA-256 is appropriate for a one-way lookup digest; plaintext state is never stored.
 function stateHash(state: string): string {
   return createHash("sha256").update(state, "utf8").digest("hex");
 }
