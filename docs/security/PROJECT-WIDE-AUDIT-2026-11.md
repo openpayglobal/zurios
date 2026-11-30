@@ -107,12 +107,12 @@ A green build or deployment status is not runtime acceptance. No external resour
 
 ## 6. Next execution order
 
-1. Complete the lockfile bootstrap job, commit the generated lockfile and verify frozen installs on the resulting exact commit.
-2. Complete route-by-route authorization and tenant-scope review across both APIs, including the newly corrected public runtime-config contract.
-3. Inspect the deployed MeBuMIP API and validate health/readiness and authenticated flows through an authorized runtime channel.
-4. Provision AWS OIDC/STS/KMS and Production MongoDB through authorized infrastructure access; test end-to-end secret delivery.
-5. Configure and verify Production Vercel runtime settings without weakening deployment protection.
-6. Complete backup/restore, immutable audit archive, browser E2E and operational acceptance.
+1. Complete route-by-route authorization and tenant-scope review across both APIs, including the public runtime-config contract and newly bounded Zod request schemas.
+2. Obtain owner-level GitHub administration to enable required reviews, CODEOWNERS and required CI/CodeQL checks on `main` and the integration branch.
+3. Inspect the deployed MeBuMIP API and validate health/readiness and authenticated flows through an authorized runtime channel; current Vercel access returns 403.
+4. Provision AWS OIDC/STS/KMS and a dedicated Production MongoDB cluster through authorized infrastructure access; test end-to-end secret delivery.
+5. Design a verified Vercel egress/private-network path, then remove Atlas `0.0.0.0/0` and rotate stale Preview/admin database credentials without interrupting service.
+6. Configure environment-scoped Preview API origins in MAC, immutable audit archive storage, backup/restore, browser E2E and operational acceptance.
 7. Obtain owner approval before any Production promotion, paid infrastructure change or live Meta provider action.
 
-**Audit report added at commit `b4a413cd2031e5c388488df193a636b4d9b4f7ed`. This is a rolling audit checkpoint, not a declaration that every planned Zuri OS product or every Production control is complete.**
+**Original report created at `b4a413cd2031e5c388488df193a636b4d9b4f7ed`; this revision is `152043b9d3ac07ec86ff98f678889a63044ea252`. This is a rolling audit checkpoint, not a declaration that every planned Zuri OS product or every Production control is complete.**
