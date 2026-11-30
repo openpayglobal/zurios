@@ -10,7 +10,7 @@ test("MongoDB-backed auth, invitation lifecycle and tenant isolation", { skip: !
   process.env.MFA_ENCRYPTION_KEY = "b".repeat(64);
   process.env.AUDIT_SIGNING_KEY = "mebumip-integration-audit-signing-key";
 
-  const [{ default: Fastify }, { MongoClient, ObjectId }, { ensureMeBuMIPIndexes }, { registerAuthRoutes }, { registerTenantMemberRoutes }, { registerAdminRoutes }, { registerDatabaseRateLimit }, { generateTotpCode }, { appendAuditEvent, verifyAuditEvent }, { getTestMailOutbox, clearTestMailOutbox }] = await Promise.all([
+  const [{ default: Fastify }, { MongoClient, ObjectId }, { ensureMeBuMIPIndexes }, { registerAuthRoutes }, { registerTenantMemberRoutes }, { registerAdminRoutes }, { registerDatabaseRateLimit }, { generateTotpCode, normalizeMfaRecoveryCode }, { appendAuditEvent, verifyAuditEvent, hashToken }, { getTestMailOutbox, clearTestMailOutbox }] = await Promise.all([
     import("fastify"), import("mongodb"), import("./database.js"), import("./auth.js"),
     import("./tenant-members.js"), import("./admin.js"), import("./rate-limit.js"), import("./mfa.js"), import("./security.js"), import("./mail.js"),
   ]);
@@ -84,8 +84,10 @@ test("MongoDB-backed auth, invitation lifecycle and tenant isolation", { skip: !
   const macTenantInviteRevoke = await app.inject({ method: "DELETE", url: "/v1/mac/tenants/" + String(tenant._id) + "/invitations/" + macTenantInvite.json().invitationId, headers });
   assert.equal(macTenantInviteRevoke.statusCode, 204);
   const recoveryCode = enabled.json().recoveryCodes[0] as string;
+  const storedRecoveryUser = await db.collection("users").findOne({ _id: new ObjectId(bootstrap.json().userId) }, { projection: { mfaRecoveryCodeHashes: 1 } });
+  assert.ok(Array.isArray(storedRecoveryUser?.mfaRecoveryCodeHashes) && storedRecoveryUser.mfaRecoveryCodeHashes.includes(hashToken(normalizeMfaRecoveryCode(recoveryCode))));
   const stepUp = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers, payload: { recoveryCode } });
-  assert.equal(stepUp.statusCode, 200);
+  assert.equal(stepUp.statusCode, 200, JSON.stringify(stepUp.json()));
   const replay = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers, payload: { recoveryCode } });
   assert.equal(replay.statusCode, 403);
 
