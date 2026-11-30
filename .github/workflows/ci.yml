@@ -4,6 +4,7 @@ on:
     branches: [main, develop, "feature/**", "feat/mac-runtime-config-vercel-oidc", "feat/mac-secrets-user-workflow", "feat/mac-secrets-user-workflow-v2"]
   pull_request:
     branches: [main, develop, integration/pr13-pr14-security-reconciliation]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -17,7 +18,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: pnpm install --no-frozen-lockfile
+      - name: Install workspace dependencies
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            pnpm install --no-frozen-lockfile
+          fi
       - name: Preserve generated dependency lockfile for review
         uses: actions/upload-artifact@v4
         with:
@@ -56,3 +63,33 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+  commit-generated-lockfile:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/mac-secrets-user-workflow-v2'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: pnpm-lockfile-review
+      - name: Commit generated lockfile and request exact-head validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s pnpm-lock.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pnpm-lock.yaml
+          if git diff --cached --quiet; then
+            echo "Lockfile is already committed and unchanged."
+            exit 0
+          fi
+          git commit -m "build: commit reproducible pnpm dependency lockfile"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/dispatches" -f ref="${GITHUB_REF_NAME}"
