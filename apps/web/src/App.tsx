@@ -16,14 +16,16 @@ function isExactHttpsOrigin(value:unknown):value is string{
  try{const url=new URL(value);return url.protocol==="https:"&&url.origin===value&&!url.username&&!url.password&&url.pathname==="/"&&!url.search&&!url.hash;}catch{return false;}
 }
 const DEFAULT_API_BOOTSTRAP_BASE="https://zurios-api-openpayglobal-5300s-projects.vercel.app";
-const API_BOOTSTRAP_BASE=isExactHttpsOrigin(import.meta.env.VITE_API_BASE_URL)?import.meta.env.VITE_API_BASE_URL:DEFAULT_API_BOOTSTRAP_BASE;
-let API_BASE=API_BOOTSTRAP_BASE;
+const deploymentEnvironment=import.meta.env.VITE_VERCEL_ENV??(import.meta.env.DEV?"development":"production");
+const configuredApiBase=isExactHttpsOrigin(import.meta.env.VITE_API_BASE_URL)?import.meta.env.VITE_API_BASE_URL:"";
+const API_BOOTSTRAP_BASE=DEFAULT_API_BOOTSTRAP_BASE;
+let API_BASE=import.meta.env.DEV?"http://localhost:4000":deploymentEnvironment==="preview"?configuredApiBase:(configuredApiBase||DEFAULT_API_BOOTSTRAP_BASE);
 let apiBasePromise:Promise<string>|null=null;
 let apiBaseCachedAt=0;
 async function getApiBase():Promise<string>{
  if(apiBasePromise&&Date.now()-apiBaseCachedAt<30_000)return apiBasePromise;
  apiBaseCachedAt=Date.now();
- apiBasePromise=(async()=>{try{const response=await fetch(API_BOOTSTRAP_BASE+"/platform/public/runtime-config",{cache:"no-store",signal:AbortSignal.timeout(5_000)});if(response.ok){const runtime=await response.json();const origin=runtime?.apiOrigins?.zuriOs;const previewOverride=import.meta.env.VITE_VERCEL_ENV==="preview"&&isExactHttpsOrigin(import.meta.env.VITE_API_BASE_URL);const approvedOrigins=runtime?.allowedOrigins;if(!previewOverride&&isExactHttpsOrigin(origin)&&Array.isArray(approvedOrigins)&&approvedOrigins.includes(window.location.origin))API_BASE=origin;}}catch{}return API_BASE;})();
+ apiBasePromise=(async()=>{try{const response=await fetch(API_BOOTSTRAP_BASE+"/platform/public/runtime-config",{cache:"no-store",signal:AbortSignal.timeout(5_000)});if(response.ok){const runtime=await response.json();const origin=runtime?.apiOrigins?.zuriOs;const approvedOrigins=runtime?.allowedOrigins;if(deploymentEnvironment==="production"&&isExactHttpsOrigin(origin)&&Array.isArray(approvedOrigins)&&approvedOrigins.includes(window.location.origin))API_BASE=origin;}}catch{}if(!API_BASE)throw new Error("ZURI_OS_PREVIEW_API_ORIGIN_NOT_CONFIGURED");return API_BASE;})();
  return apiBasePromise;
 }
 type View="overview"|"organizations"|"identity"|"governance"|"audit"|"breakglass"|"configuration"|"infrastructure"|"tenants"|"access";
