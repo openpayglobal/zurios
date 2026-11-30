@@ -472,10 +472,41 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
       return reply.code(403).send({ error: "CURRENT_PASSWORD_INVALID" });
     }
     const now = new Date();
-    await db.collection("users").updateOne({ _id: user._id }, { $set: { passwordHash: await hashPassword(parsed.data.newPassword), passwordChangedAt: now, updatedAt: now } });
-    await db.collection("sessions").updateMany({ userId: resolved.principal.userId, _id: { $ne: resolved.sessionId }, revokedAt: { $exists: false } }, { $set: { revokedAt: now, revokeReason: "password_changed" } });
-    await db.collection("sessions").updateOne({ _id: resolved.sessionId }, { $unset: { stepUpUntil: "" } });
-    await writeAudit(db, request, resolved.principal.userId, "auth.password.changed", "user", "success");
+    const passwordHash = await hashPassword(parsed.data.newPassword);
+    const session = db.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const updated = await db.collection("users").updateOne(
+          { _id: user._id, status: "active", passwordHash: user.passwordHash },
+          { $set: { passwordHash, passwordChangedAt: now, updatedAt: now } },
+          { session },
+        );
+        if (updated.matchedCount !== 1) throw new Error("CURRENT_PASSWORD_INVALID_OR_CHANGED");
+        await db.collection("sessions").updateMany(
+          { userId: resolved.principal.userId, _id: { $ne: resolved.sessionId }, revokedAt: { $exists: false } },
+          { $set: { revokedAt: now, revokeReason: "password_changed" } },
+          { session },
+        );
+        await db.collection("sessions").updateOne(
+          { _id: resolved.sessionId, revokedAt: { $exists: false } },
+          { $unset: { stepUpUntil: "" } },
+          { session },
+        );
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "auth.password.changed",
+          targetType: "user",
+          targetId: resolved.principal.userId,
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "CURRENT_PASSWORD_INVALID_OR_CHANGED") return reply.code(403).send({ error: "CURRENT_PASSWORD_INVALID" });
+      throw error;
+    } finally {
+      await session.endSession();
+    }
     return reply.send({ status: "password_changed", otherSessionsRevoked: true });
   });
 
@@ -519,36 +550,59 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST" });
     const now = new Date();
-    const recovery = await db.collection("passwordRecoveries").findOne({
-      tokenHash: hashToken(parsed.data.token),
-      usedAt: { $exists: false },
-      revokedAt: { $exists: false },
-      expiresAt: { $gt: now },
-    });
-    if (!recovery || typeof recovery.userId !== "string" || !ObjectId.isValid(recovery.userId)) {
-      return reply.code(400).send({ error: "RESET_TOKEN_INVALID_OR_EXPIRED" });
+    const passwordHash = await hashPassword(parsed.data.newPassword);
+    const session = db.client.startSession();
+    let resetUserId = "";
+    try {
+      await session.withTransaction(async () => {
+        const recovery = await db.collection("passwordRecoveries").findOne({
+          tokenHash: hashToken(parsed.data.token),
+          usedAt: { $exists: false },
+          revokedAt: { $exists: false },
+          expiresAt: { $gt: now },
+        }, { session });
+        if (!recovery || typeof recovery.userId !== "string" || !ObjectId.isValid(recovery.userId)) {
+          throw new Error("RESET_TOKEN_INVALID_OR_EXPIRED");
+        }
+        const userId = recovery.userId;
+        const consumed = await db.collection("passwordRecoveries").updateOne(
+          { _id: recovery._id, usedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: now } },
+          { $set: { usedAt: now } },
+          { session },
+        );
+        if (consumed.modifiedCount !== 1) throw new Error("RESET_TOKEN_INVALID_OR_EXPIRED");
+        const updated = await db.collection("users").updateOne(
+          { _id: new ObjectId(userId), status: "active" },
+          { $set: { passwordHash, passwordChangedAt: now, updatedAt: now } },
+          { session },
+        );
+        if (updated.matchedCount !== 1) throw new Error("RESET_TOKEN_INVALID_OR_EXPIRED");
+        await db.collection("passwordRecoveries").updateMany(
+          { userId, _id: { $ne: recovery._id }, usedAt: { $exists: false }, revokedAt: { $exists: false } },
+          { $set: { revokedAt: now, revokeReason: "password_reset_completed" } },
+          { session },
+        );
+        await db.collection("sessions").updateMany(
+          { userId, revokedAt: { $exists: false } },
+          { $set: { revokedAt: now, revokeReason: "password_recovered" }, $unset: { stepUpUntil: "" } },
+          { session },
+        );
+        resetUserId = userId;
+        await appendAuditEventInTransaction(db, {
+          actorUserId: userId,
+          action: "auth.password.recovered",
+          targetType: "user",
+          targetId: userId,
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "RESET_TOKEN_INVALID_OR_EXPIRED") return reply.code(400).send({ error: error.message });
+      throw error;
+    } finally {
+      await session.endSession();
     }
-    const consumed = await db.collection("passwordRecoveries").updateOne(
-      { _id: recovery._id, usedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: now } },
-      { $set: { usedAt: now } },
-    );
-    if (consumed.modifiedCount !== 1) return reply.code(400).send({ error: "RESET_TOKEN_INVALID_OR_EXPIRED" });
-
-    const userId = recovery.userId;
-    const updated = await db.collection("users").updateOne(
-      { _id: new ObjectId(userId), status: "active" },
-      { $set: { passwordHash: await hashPassword(parsed.data.newPassword), passwordChangedAt: now, updatedAt: now } },
-    );
-    if (updated.matchedCount !== 1) return reply.code(400).send({ error: "RESET_TOKEN_INVALID_OR_EXPIRED" });
-    await db.collection("passwordRecoveries").updateMany(
-      { userId, _id: { $ne: recovery._id }, usedAt: { $exists: false }, revokedAt: { $exists: false } },
-      { $set: { revokedAt: now, revokeReason: "password_reset_completed" } },
-    );
-    await db.collection("sessions").updateMany(
-      { userId, revokedAt: { $exists: false } },
-      { $set: { revokedAt: now, revokeReason: "password_recovered" }, $unset: { stepUpUntil: "" } },
-    );
-    await writeAudit(db, request, userId, "auth.password.recovered", "user", "success");
     clearSessionCookies(reply);
     return reply.send({ status: "password_reset", sessionsRevoked: true });
   });
