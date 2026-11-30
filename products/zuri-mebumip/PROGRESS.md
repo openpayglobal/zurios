@@ -381,3 +381,12 @@ Verified the exact branch-scoped `VITE_DEMO_PASSWORD` against the three stored A
 - Source commit `66c75d9385cd30200bcb83f74fa09df26d553d1d` passed lint, typecheck, tests and build; documentation commit `d30c414c2d3a6480ac41dc237374dcf05e671ed2` passed CI and all four Vercel deployment checks reported success.
 - Deployed runtime health, database connectivity, authentication and MAC secret delivery remain unverified; runtime-log access returned 403. Meta credentials/provider prerequisites remain deferred.
 - See `docs/security/PROJECT-WIDE-AUDIT-2026-11.md` for complete findings and open gates.
+
+
+### Frontend API environment isolation — 29 November 2026
+
+- MeBuMIP web validates the MAC-provided Production API origin as an exact HTTPS origin and requires its current frontend origin to be MAC-approved.
+- Local development uses localhost:4100. Production uses MAC runtime configuration. Preview requires `VITE_MEBUMIP_API_BASE`; without it, the app fails closed instead of calling the Production API.
+- MAC bootstrap fetches are bounded by five seconds. The Vite build exposes only the deployment environment through `VITE_VERCEL_ENV`.
+- Source commit `4e7ce48bcc01cce65198fb9ca49c67c5bf5bff78` passed lint, typecheck, tests and build. A Preview API origin is still an explicit Vercel setting until MAC gains environment-scoped Preview origins.
+- Full findings are in `docs/security/PROJECT-WIDE-AUDIT-2026-11.md`.
