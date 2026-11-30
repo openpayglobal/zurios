@@ -5,7 +5,7 @@ import { MetaTokenVault } from "./meta-token-vault.js";
 import { MetaGraphClient } from "./meta-graph-client.js";
 import { createMetaConnection, revokeMetaConnection } from "./meta-connections.js";
 import { getMetaPageAccessToken, discoverMetaPages, listMetaPageAssets, rotateMetaPageAssetTokenEnvelopes } from "./meta-assets.js";
-import { verifyAuditChain } from "./security.js";
+import { verifyAuditChain } from "./audit-service.js";
 
 process.env.NODE_ENV = "test";
 process.env.AUDIT_SIGNING_KEY = "meta-assets-test-audit-signing-key-2026";
