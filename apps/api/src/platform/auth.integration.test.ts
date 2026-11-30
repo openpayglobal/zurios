@@ -191,13 +191,14 @@ test("invitation acceptance and password login use active tenant membership", {s
 
 
   const platformMfaEnrollment=await beginMfaEnrollment(db,user.userId,newPassword,cfg);
-  await confirmMfaEnrollment(db,user.userId,newPassword,totpCode(platformMfaEnrollment.secret),cfg);
+  const platformMfaConfirmation=await confirmMfaEnrollment(db,user.userId,newPassword,totpCode(platformMfaEnrollment.secret),cfg);
   const platformLogin=await login(db,cfg,{email:"auth@example.test",password:newPassword,ipHash:"integration"});
   if(!platformLogin.mfaRequired)throw new Error("Expected MFA challenge for privileged platform operator");
-  const verifiedPlatformLogin=await verifyMfaLogin(db,cfg,platformLogin.challengeToken,totpCode(platformMfaEnrollment.secret));
+  const nextPlatformTotpStep=Math.floor(Date.now()/30_000)+1;
+  const verifiedPlatformLogin=await verifyMfaLogin(db,cfg,platformLogin.challengeToken,totpCode(platformMfaEnrollment.secret,nextPlatformTotpStep));
   if(!("workspaceSelectionRequired" in verifiedPlatformLogin)||!verifiedPlatformLogin.workspaceSelectionRequired)throw new Error("Expected workspace selection after MFA");
   const platformLoginSession=await selectWorkspace(db,cfg,verifiedPlatformLogin.selectionToken,"platform");
-  const platformStepUp=await app.inject({method:"POST",url:"/auth/mfa/step-up",headers:{authorization:"Bearer "+platformLoginSession.accessToken},payload:{password:newPassword,code:totpCode(platformMfaEnrollment.secret)}});
+  const platformStepUp=await app.inject({method:"POST",url:"/auth/mfa/step-up",headers:{authorization:"Bearer "+platformLoginSession.accessToken},payload:{password:newPassword,code:platformMfaConfirmation.recoveryCodes[0]!}});
   assert.equal(platformStepUp.statusCode,200,platformStepUp.body);
   const platformMe=await app.inject({method:"GET",url:"/auth/me",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
   assert.equal(platformMe.statusCode,200);
