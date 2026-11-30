@@ -5,8 +5,8 @@ export const approvalActionSchema=z.enum(["membership.suspend","membership.react
 export const inviteUserSchema=z.object({
  email:z.string().email().max(254),displayName:z.string().min(2).max(120),
  phoneE164:z.string().regex(/^\+[1-9]\d{7,14}$/).optional(),
- organizationIds:z.array(z.string().min(1)).min(1),locationIds:z.array(z.string().min(1)).default([]),
- roleIds:z.array(z.string().min(1)).default([]),reason:reasonSchema
+ organizationIds:z.array(z.string().min(1)).min(1).max(50),locationIds:z.array(z.string().min(1)).max(100).default([]),
+ roleIds:z.array(z.string().min(1)).max(50).default([]),reason:reasonSchema
 });
 export const createApprovalRequestSchema=z.object({
  action:approvalActionSchema,targetType:z.string().min(2).max(80),targetId:z.string().min(1).max(200),
