@@ -12,7 +12,7 @@ import { registerTenantMemberRoutes } from "./tenant-members.js";
 import { registerCustomerWorkflowRoutes } from "./customer-workflow.js";
 import { registerInfrastructureRoutes } from "./infrastructure.js";
 import { registerMetaRoutes } from "./meta-routes.js";
-import { getMacRuntimeConfig, resolveMacDatabaseUri } from "./runtime-config-client.js";
+import { getMacRuntimeConfig, resolveMacDatabaseUri, type MacRuntimeConfig } from "./runtime-config-client.js";
 
 const app = Fastify({
   logger: true,
@@ -74,7 +74,7 @@ async function initializeDatabase(request: FastifyRequest): Promise<void> {
       process.env.VERCEL_ENV === "production" ||
       process.env.VERCEL_ENV === "preview" ||
       typeof requestOidcToken === "string";
-    let runtime = null;
+    let runtime: MacRuntimeConfig | null = null;
     if (isVercelRuntime) {
       try {
         runtime = await getMacRuntimeConfig(
