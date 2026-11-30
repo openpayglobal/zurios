@@ -4,12 +4,23 @@ import type { AuditEventDocument } from "./types.js";
 
 export const AUDIT_EVENT_KMS_ISSUER_ID = "55210f93-c052-45a5-aeb8-e083ed0d5dce";
 
+export type AuditPublicJwk = {
+  kty: "RSA";
+  n: string;
+  e: string;
+  kid: string;
+  alg: "RS256";
+  use: "sig";
+};
+
 export type AuditEventIntegrity = {
   algorithm: "RS256";
   issuerId: string;
   keyId: string;
   fingerprint: string;
   signature: string;
+  /** Public verification material is archived with each event for key-rotation durability. */
+  publicKeyJwk?: AuditPublicJwk;
 };
 
 function canonicalValue(value: unknown): unknown {
@@ -31,8 +42,36 @@ export function auditEventSigningPayload(event: unknown): string {
   return JSON.stringify(canonicalValue(event));
 }
 
+async function publicJwkForKey(keyId: string, expectedFingerprint: string): Promise<AuditPublicJwk> {
+  const response = await fetch(
+    `https://kms.vercel.com/${AUDIT_EVENT_KMS_ISSUER_ID}/jwks.json`,
+    { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000) },
+  );
+  if (!response.ok) throw new Error("AUDIT_KMS_JWKS_UNAVAILABLE");
+  const jwks = await response.json() as { keys?: Array<JsonWebKey & { kid?: string; alg?: string; use?: string }> };
+  const jwk = jwks.keys?.find(key =>
+    key.kid === keyId && key.kty === "RSA" && key.alg === "RS256" && key.use === "sig" &&
+    typeof key.n === "string" && typeof key.e === "string"
+  );
+  if (!jwk?.n || !jwk.e) throw new Error("AUDIT_KMS_PUBLIC_KEY_NOT_FOUND");
+  const publicKeyJwk: AuditPublicJwk = {
+    kty: "RSA",
+    n: jwk.n,
+    e: jwk.e,
+    kid: keyId,
+    alg: "RS256",
+    use: "sig",
+  };
+  const publicKey = createPublicKey({ key: publicKeyJwk as never, format: "jwk" });
+  const fingerprint = `SHA256:${createHash("sha256").update(publicKey.export({ type: "spki", format: "der" })).digest("base64")}`;
+  if (fingerprint !== expectedFingerprint) throw new Error("AUDIT_KMS_FINGERPRINT_MISMATCH");
+  return publicKeyJwk;
+}
+
 /**
- * Production audit writes fail closed if the workload cannot obtain a KMS signature.
+ * Production audit writes fail closed if KMS signing or public-key archival
+ * fails. Each event carries the public verification key so later KMS rotation
+ * or key revocation cannot invalidate historical audit signatures.
  * Local and Preview remain unsigned until a separately scoped non-production issuer exists.
  */
 export async function signAuditEventDocument(
@@ -46,12 +85,14 @@ export async function signAuditEventDocument(
   if (result.algorithm !== "RS256" || !result.keyId || !result.fingerprint) {
     throw new Error("AUDIT_KMS_SIGNING_RESPONSE_INVALID");
   }
+  const publicKeyJwk = await publicJwkForKey(result.keyId, result.fingerprint);
   return {
     algorithm: "RS256",
     issuerId: AUDIT_EVENT_KMS_ISSUER_ID,
     keyId: result.keyId,
     fingerprint: result.fingerprint,
     signature: Buffer.from(result.signature).toString("base64"),
+    publicKeyJwk,
   };
 }
 
@@ -69,17 +110,25 @@ export async function verifyAuditEventSignature(
   ) return false;
 
   try {
-    const response = await fetch(
-      `https://kms.vercel.com/${AUDIT_EVENT_KMS_ISSUER_ID}/jwks.json`,
-      { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000) },
-    );
-    if (!response.ok) return false;
-    const jwks = await response.json() as { keys?: Array<JsonWebKey & { kid?: string; alg?: string; use?: string }> };
-    const jwk = jwks.keys?.find(key =>
-      key.kid === integrity.keyId && key.kty === "RSA" &&
-      key.alg === "RS256" && key.use === "sig"
-    );
-    if (!jwk) return false;
+    let jwk = integrity.publicKeyJwk;
+    if (!jwk) {
+      // Backward compatibility for older records that predate embedded public keys.
+      const response = await fetch(
+        `https://kms.vercel.com/${AUDIT_EVENT_KMS_ISSUER_ID}/jwks.json`,
+        { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000) },
+      );
+      if (!response.ok) return false;
+      const jwks = await response.json() as { keys?: Array<JsonWebKey & { kid?: string; alg?: string; use?: string }> };
+      jwk = jwks.keys?.find(key =>
+        key.kid === integrity.keyId && key.kty === "RSA" &&
+        key.alg === "RS256" && key.use === "sig" &&
+        typeof key.n === "string" && typeof key.e === "string"
+      ) as AuditPublicJwk | undefined;
+    }
+    if (
+      !jwk || jwk.kid !== integrity.keyId || jwk.kty !== "RSA" ||
+      jwk.alg !== "RS256" || jwk.use !== "sig" || !jwk.n || !jwk.e
+    ) return false;
     const publicKey = createPublicKey({ key: jwk as never, format: "jwk" });
     const fingerprint = `SHA256:${createHash("sha256").update(publicKey.export({ type: "spki", format: "der" })).digest("base64")}`;
     if (fingerprint !== integrity.fingerprint) return false;
