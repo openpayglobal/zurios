@@ -156,3 +156,18 @@ The API preview was inspected directly, exposing additional type-checking failur
 ## 9. Change log
 
 - 2026-11-20: Initial evidence-based integration and acceptance plan authored from the current PR comparison, changed-file inventory, audit implementation review and CI/deployment status.
+
+
+## 30 November 2026 — PR #18 integration follow-up
+
+PR #18 (`feat/mac-secrets-user-workflow-v2`) is a stacked candidate based on the PR #15 integration branch. It now includes the customer workspace/MAC infrastructure work and the latest Meta provider foundation ported from PR #14: Graph API transport, OAuth state, token vault, connection lifecycle, Page/Instagram asset discovery, routes, tests, indexes and OpenAPI contracts. Meta runtime configuration is delivered by MAC and resolved per request after the MAC refresh hook; the customer workspace starts OAuth only after MFA step-up.
+
+This reduces the feature gap between PR #14 and the PR #18 candidate, but it is **not a full branch-history merge**. PR #14 head `6053a9c1c60633334ec9dbce04b44fc1bae6eacc` and PR #15 base `51e0522de06631519ebe41c25342f339d60090d` have diverged substantially (GitHub compare reported 387 commits ahead and 48 behind from that comparison direction). The ported files must still be reviewed against all other PR #14 changes, especially authentication/MFA, CSRF, audit chain, membership validity, database indexes and core-platform service changes. Do not interpret a matching file path or green GitHub mergeability flag as semantic equivalence.
+
+Additional corrections in PR #18:
+- MongoDB CI replica-set member is explicitly advertised as `localhost:27017`, and the MeBuMIP integration suite uses `MONGODB_TEST_URI` rather than silently skipping.
+- Both APIs have MongoDB-backed global rate limiting; MeBuMIP adds stricter Meta OAuth, asset-discovery and disconnect budgets.
+- Fastify request logging is disabled in MeBuMIP to prevent OAuth authorization code/state query strings from entering request logs.
+- Audit helper imports were reconciled to the MeBuMIP `audit-service.ts` module, including a transaction-coupled mutation/audit helper.
+
+**Current acceptance status:** exact-head CI/CodeQL must pass after the latest code changes; Vercel previews for both projects, runtime secret refresh/rotation, live MongoDB-backed OAuth state, browser customer-workspace E2E and all external provider prerequisites remain to be verified. No PR was merged and no production migration/deployment was performed.
