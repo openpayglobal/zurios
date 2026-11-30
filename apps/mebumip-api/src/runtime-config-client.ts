@@ -49,6 +49,15 @@ export function validateMacRuntimeMongoUri(value: unknown): string {
   }
 }
 
+export function resolveMacDatabaseUri(runtime: MacRuntimeConfig): string {
+  if (runtime.service !== "zuri-mebumip-api" || runtime.secretAccess !== "enabled") {
+    throw new Error("MAC_DATABASE_BOOTSTRAP_UNAVAILABLE");
+  }
+  const value = runtime.secrets["mebumip-mongodb-uri"];
+  if (!value) throw new Error("MAC_MEBUMIP_MONGODB_URI_MISSING");
+  return validateMacRuntimeMongoUri(value);
+}
+
 function isExactHttpsOrigin(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 512) return false;
   try {
