@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import Fastify from "fastify";
+import type { Db } from "mongodb";
+import { getMetaIntegrationReadiness } from "./meta-provider.js";
+import { registerMetaRoutes } from "./meta-routes.js";
 import { applyMacRuntimeSecrets, config } from "./config.js";
 
 const metaKey = "33".repeat(32);
@@ -35,4 +39,22 @@ test("MAC rejects partial Meta credentials and reused MFA/audit key material", (
     "mfa-encryption-active-key-id": "mfa-2026",
   }), /Meta token keys must be distinct/);
   applyMacRuntimeSecrets({});
+});
+
+test("Meta routes observe MAC secrets changed after server route registration", async () => {
+  applyMacRuntimeSecrets({});
+  const fakeDb = { collection: () => ({}) } as unknown as Db;
+  const appServer = Fastify({ logger: false });
+  registerMetaRoutes(appServer, fakeDb);
+  try {
+    const before = await appServer.inject({ method: "GET", url: "/v1/meta/oauth/callback" });
+    assert.equal(before.statusCode, 503);
+    applyMacRuntimeSecrets(app);
+    assert.equal(getMetaIntegrationReadiness().oauthConfigured, true);
+    const after = await appServer.inject({ method: "GET", url: "/v1/meta/oauth/callback" });
+    assert.equal(after.statusCode, 400);
+  } finally {
+    applyMacRuntimeSecrets({});
+    await appServer.close();
+  }
 });
