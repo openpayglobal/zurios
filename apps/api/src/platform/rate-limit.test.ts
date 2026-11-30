@@ -45,7 +45,7 @@ test("rate-limit keys are deterministic, method/path scoped and do not reveal cl
 });
 
 test("applies a stricter login budget and emits standard rate-limit headers", async () => {
-  const { db, calls } = fakeDb(10);
+  const { db, calls } = fakeDb(11);
   const response = reply();
   await enforceApiRateLimit(db, request("POST", "/auth/login"), response);
   assert.equal(calls.length, 1);
