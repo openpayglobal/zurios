@@ -366,3 +366,14 @@ Verified the exact branch-scoped `VITE_DEMO_PASSWORD` against the three stored A
 - Implementation commits: `1ef37a815762de42ca31d72fa89680277b36de34`, `3b0bddc1865116fdbd03ebc96eca64ea43ea5bb8`; request-policy/test commits: `3ce2a6ec7263a0861e2553edd86fd704c910bb1a`, `cc89ed6fb90646cc8eb0112ba2e416f52067d043`.
 - Exact-head push CI run `45388310743` and PR CI run `45388317050` both passed install, Mongo replica-set setup, both OpenAPI validations, route-drift validation, documentation mirror validation, typecheck, tests and build on `cc89ed6fb90646cc8eb0112ba2e416f52067d043`.
 - This verifies source and CI only. Live Vercel deployment and Production MAC/OIDC/AWS acceptance remain blocked by Vercel `build-rate-limit` and unprovisioned Production dependencies.
+
+
+## 29 November 2026 — holistic audit continuation
+
+- Corrected the Vercel owner ID used by the MAC internal runtime-config verifier and AWS secret-vault verifier; the previous source contained an extra trailing character.
+- Synchronized MAC-approved runtime origins across MeBuMIP CORS and cookie-authenticated CSRF validation. CORS now waits for the runtime-origin refresh before deciding whether an origin is permitted.
+- Added KMS key-ARN pinning for MAC secret-envelope decryption and regression coverage against substituted/missing KMS key ARNs.
+- Added a Vercel serverless adapter for MeBuMIP API, moved local listening to `src/dev.ts`, and made MongoDB connection/index initialization lazy behind readiness checks.
+- Added CI workspace lint and corrected Turbo dependency ordering so `@zuri/core-platform` builds before API lint. Lint, typecheck, tests and build passed on source commit `66c75d9385cd30200bcb83f74fa09df26d553d1d`; documentation follow-up commit `d30c414c2d3a6480ac41dc237374dcf05e671ed2` also passed both CI runs.
+- All four Vercel deployment checks reported success on `d30c414c...`; this is not proof of runtime readiness. Vercel runtime-log access returned 403 Forbidden.
+- Full cross-project findings and remaining release gates are tracked in [Project-wide implementation audit](../security/PROJECT-WIDE-AUDIT-2026-11.md).
