@@ -15,7 +15,7 @@ type OutboxInput={tenantId:string;eventType:string;aggregateType:string;aggregat
 const schema=z.object({
  tenantId:z.string().min(1),eventType:z.string().min(3).max(180),
  aggregateType:z.string().min(2).max(100),aggregateId:z.string().max(200).optional(),
- payload:z.record(z.unknown()).default({}),correlationId:z.string().max(200).optional()
+ payload:z.record(z.string(),z.unknown()).default({}),correlationId:z.string().max(200).optional()
 });
 export async function appendOutboxEvent(db:Db,session:ClientSession,input:unknown){
  const parsed=schema.parse(input);
