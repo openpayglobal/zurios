@@ -34,13 +34,13 @@ export interface MetaOAuthStateServiceOptions {
   ttlMs?: number;
   now?: () => Date;
   allowInsecureLocalhost?: boolean;
-  /** Dedicated secret used to HMAC one-time state tokens at rest. */
+  /** Meta app secret used as the keyed digest secret; key use is domain-separated. */
   stateHashSecret: string;
 }
 
 // Keyed HMAC prevents offline lookup-digest verification if the state collection is exposed.
 function stateHash(state: string, secret: string): string {
-  return createHmac("sha256", secret).update(state, "utf8").digest("hex");
+  return createHmac("sha256", secret).update("zuri:meta-oauth-state:v1\\0", "utf8").update(state, "utf8").digest("hex");
 }
 
 function requiredText(value: string, field: string): string {
