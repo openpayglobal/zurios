@@ -20,7 +20,7 @@ export const auditExportFiltersSchema=z.object({
  from:z.string().datetime().optional(),to:z.string().datetime().optional(),
  limit:z.number().int().min(1).max(10000).default(10000)
 }).refine(value=>!value.from||!value.to||new Date(value.from)<=new Date(value.to),{message:"from must be earlier than to"});
-export const createAuditExportSchema=z.object({filters:auditExportFiltersSchema.default({}),reason:reasonSchema});
+export const createAuditExportSchema=z.object({filters:auditExportFiltersSchema.default({limit:10000}),reason:reasonSchema});
 export const breakGlassRevokeSchema=z.object({reason:reasonSchema});
 export const configurationUpdateSchema=z.object({value:z.any().refine(value=>value!==undefined),reason:reasonSchema});
 export const provisionTenantSchema=z.object({
