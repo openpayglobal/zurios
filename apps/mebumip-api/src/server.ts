@@ -16,6 +16,9 @@ import { getMacRuntimeConfig } from "./runtime-config-client.js";
 
 const app = Fastify({
   logger: true,
+  // OAuth callback query strings contain one-time authorization codes and state.
+  // The explicit onResponse hook logs only route templates, never raw URLs.
+  disableRequestLogging: true,
   bodyLimit: 1_048_576,
   trustProxy: config.TRUSTED_PROXY_CIDRS ? config.TRUSTED_PROXY_CIDRS.split(",").map((value) => value.trim()).filter(Boolean) : false,
   genReqId: (request) => {
