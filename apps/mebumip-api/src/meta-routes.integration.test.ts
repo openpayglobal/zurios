@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
 import { MongoClient, ObjectId } from "mongodb";
+import { createHmac } from "node:crypto";
 import { newOpaqueToken, hashToken } from "./security.js";
 import { verifyAuditChain } from "./audit-service.js";
 import { MetaTokenVault } from "./meta-token-vault.js";
