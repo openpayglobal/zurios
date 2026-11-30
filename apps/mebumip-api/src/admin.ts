@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { ObjectId, type Db } from "mongodb";
 import { z } from "zod";
-import { appendAuditEvent, hashToken, newOpaqueToken, signAuditExport } from "./security.js";
+import { appendAuditEvent, appendAuditEventInTransaction, hashToken, newOpaqueToken, signAuditExport } from "./security.js";
 import { resolvePrincipal } from "./auth.js";
 import { hasPlatformPermission, verifyAuditEvent } from "./security.js";
 import { buildAuditArchivePackage } from "./audit-archive.js";
@@ -66,29 +66,35 @@ export function registerAdminRoutes(app: FastifyInstance, db: Db): void {
     });
     const parsed = schema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST", details: parsed.error.flatten() });
-    const owner = await db.collection("users").findOne({ _id: new ObjectId(parsed.data.ownerUserId), status: "active" });
-    if (!owner) return reply.code(404).send({ error: "ACTIVE_OWNER_USER_NOT_FOUND" });
     const now = new Date();
-    const tenantResult = await db.collection("tenants").insertOne({
-      name: parsed.data.name, slug: parsed.data.slug, status: "active",
-      createdAt: now, updatedAt: now, createdBy: resolved.principal.userId,
-    });
+    const session = db.client.startSession();
+    let createdTenantId = "";
     try {
-      await db.collection("memberships").insertOne({
-        tenantId: String(tenantResult.insertedId), userId: String(owner._id),
-        role: "tenant_owner", status: "active", createdAt: now, updatedAt: now,
-      });
-      await appendAuditEvent(db, {
-        actorUserId: resolved.principal.userId, action: "platform.tenant.created",
-        targetType: "tenant", targetId: String(tenantResult.insertedId),
-        outcome: "success", correlationId: request.id,
-      });
+      await session.withTransaction(async () => {
+        const owner = await db.collection("users").findOne({ _id: new ObjectId(parsed.data.ownerUserId), status: "active" }, { session });
+        if (!owner) throw new Error("ACTIVE_OWNER_USER_NOT_FOUND");
+        const tenantResult = await db.collection("tenants").insertOne({
+          name: parsed.data.name, slug: parsed.data.slug, status: "active",
+          createdAt: now, updatedAt: now, createdBy: resolved.principal.userId,
+        }, { session });
+        createdTenantId = String(tenantResult.insertedId);
+        await db.collection("memberships").insertOne({
+          tenantId: createdTenantId, userId: String(owner._id),
+          role: "tenant_owner", status: "active", createdAt: now, updatedAt: now,
+        }, { session });
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId, action: "platform.tenant.created",
+          targetType: "tenant", targetId: createdTenantId,
+          outcome: "success", correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
     } catch (error) {
-      await db.collection("memberships").deleteOne({ tenantId: String(tenantResult.insertedId) });
-      await db.collection("tenants").deleteOne({ _id: tenantResult.insertedId });
+      if (error instanceof Error && error.message === "ACTIVE_OWNER_USER_NOT_FOUND") return reply.code(404).send({ error: error.message });
       throw error;
+    } finally {
+      await session.endSession();
     }
-    return reply.code(201).send({ id: String(tenantResult.insertedId), name: parsed.data.name, slug: parsed.data.slug, ownerUserId: String(owner._id), status: "active" });
+    return reply.code(201).send({ id: createdTenantId, name: parsed.data.name, slug: parsed.data.slug, ownerUserId: parsed.data.ownerUserId, status: "active" });
   });
 
   app.get("/v1/mac/settings", async (request, reply) => {
