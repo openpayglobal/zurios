@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Db } from "mongodb";
-import { withAuditTransaction } from "./security.js";
+import { withAuditTransaction } from "./audit-service.js";
 
 export interface MetaOAuthStateContext {
   tenantId: string;
