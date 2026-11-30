@@ -2,11 +2,14 @@ import { useEffect, useState, type FormEvent } from "react";
 import { getMeBuMIPApiBase } from "./runtime-api";
 
 type Membership = { tenantId: string; role: string; status: string };
+type MetaConnection = { id: string; provider: string; status: string; expiresAt?: string | null; scopes: string[] };
+type MetaAsset = { providerAssetId: string; name: string; tasks: string[]; status: string; instagramBusinessAccount?: { id: string; username?: string } };
 type Onboarding = {
   tenantId: string;
+  connections: MetaConnection[];
   businessProfile: null | { legalName?: string; displayName?: string; industry?: string; countryCode?: string; timezone?: string; website?: string; contactEmail?: string };
   steps: Array<{ id: string; label: string; status: string; phase?: number; objective?: string }>;
-  providerReadiness: { metaOAuth: string; message: string };
+  providerReadiness: { metaOAuth: string; message: string; graphApiVersion?: string | null; businessLoginConfigured?: boolean };
   memberCount: number;
 };
 function csrf(): Record<string, string> {
@@ -21,6 +24,9 @@ export function CustomerWorkspace() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("viewer");
   const [stepUpCode, setStepUpCode] = useState("");
+  const [metaStepUpCode, setMetaStepUpCode] = useState("");
+  const [assets, setAssets] = useState<MetaAsset[]>([]);
+  const [selectedConnectionId, setSelectedConnectionId] = useState("");
   const [teamMessage, setTeamMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -33,6 +39,15 @@ export function CustomerWorkspace() {
     if (!response.ok) throw new Error(body.error ?? "Unable to load workspace onboarding.");
     setData(body);
     setProfile({ legalName: "", displayName: "", industry: "", countryCode: "UG", timezone: "Africa/Kampala", website: "", contactEmail: "", ...(body.businessProfile ?? {}) });
+    const activeConnection = (body.connections ?? []).find((item: MetaConnection) => item.status === "connected");
+    setSelectedConnectionId(activeConnection?.id ?? "");
+    if (activeConnection?.id) {
+      const assetResponse = await fetch((await getMeBuMIPApiBase()) + "/v1/tenants/" + encodeURIComponent(tenant) + "/meta/connections/" + encodeURIComponent(activeConnection.id) + "/assets", { credentials: "include" });
+      const assetBody = await assetResponse.json();
+      setAssets(assetResponse.ok ? assetBody.items ?? [] : []);
+    } else {
+      setAssets([]);
+    }
     const memberResponse = await fetch((await getMeBuMIPApiBase()) + "/v1/tenants/" + encodeURIComponent(tenant) + "/members", { credentials: "include" });
     const memberBody = await memberResponse.json();
     if (memberResponse.ok) setMembers(memberBody.members ?? []);
@@ -46,8 +61,16 @@ export function CustomerWorkspace() {
         const list = (body.tenantMemberships ?? []).filter((item: Membership) => item.status === "active");
         if (!active) return;
         setMemberships(list);
-        if (list.length === 1) setTenantId(list[0].tenantId);
+        const requestedTenant = new URLSearchParams(window.location.search).get("tenantId");
+        const requestedMembership = list.find((item: Membership) => item.tenantId === requestedTenant);
+        if (requestedMembership) setTenantId(requestedMembership.tenantId);
+        else if (list.length === 1) setTenantId(list[0].tenantId);
         else setTenantId("");
+        const metaStatus = new URLSearchParams(window.location.search).get("meta_connection");
+        if (metaStatus === "connected") setNotice("Meta account connected. Review the discovered business assets below.");
+        else if (metaStatus === "denied") setNotice("Meta authorization was declined; no connection was created.");
+        else if (metaStatus === "failed") setNotice("Meta connection could not be completed. Review provider configuration and retry.");
+        if (metaStatus || requestedTenant) window.history.replaceState({}, "", window.location.pathname);
       })
       .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Sign in required."); });
     return () => { active = false; };
@@ -91,17 +114,64 @@ export function CustomerWorkspace() {
     finally { setBusy(false); }
   }
 
+  async function verifyMetaStepUp(base: string): Promise<void> {
+    if (!metaStepUpCode) throw new Error("Enter your authenticator code to continue.");
+    const stepUp = await fetch(base + "/v1/auth/step-up", {
+      method: "POST", credentials: "include", headers: { ...csrf(), "content-type": "application/json" },
+      body: JSON.stringify({ code: metaStepUpCode }),
+    });
+    const body = await stepUp.json();
+    if (!stepUp.ok) throw new Error(body.error ?? "MFA step-up verification failed.");
+  }
+
   async function connectMeta() {
     setBusy(true); setError(""); setNotice("");
     try {
-      const response = await fetch((await getMeBuMIPApiBase()) + "/v1/workspace/onboarding/meta/connect", {
+      if (!tenantId) throw new Error("Choose a business workspace first.");
+      const base = await getMeBuMIPApiBase();
+      await verifyMetaStepUp(base);
+      const response = await fetch(base + "/v1/tenants/" + encodeURIComponent(tenantId) + "/meta/oauth/start", {
         method: "POST", credentials: "include", headers: { ...csrf(), "content-type": "application/json" },
-        body: JSON.stringify({ tenantId }),
+        body: JSON.stringify({}),
       });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.message ?? body.error ?? "Meta connection is unavailable.");
-      setNotice("Meta connection started.");
+      if (!response.ok || typeof body.authorizationUrl !== "string") throw new Error(body.error ?? "Meta connection is unavailable.");
+      window.location.assign(body.authorizationUrl);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Meta connection is unavailable."); }
+    finally { setBusy(false); }
+  }
+
+  async function discoverMetaAssets() {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const base = await getMeBuMIPApiBase();
+      await verifyMetaStepUp(base);
+      const response = await fetch(base + "/v1/tenants/" + encodeURIComponent(tenantId) + "/meta/connections/" + encodeURIComponent(selectedConnectionId) + "/assets/discover", {
+        method: "POST", credentials: "include", headers: { ...csrf(), "content-type": "application/json" },
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? "Meta asset discovery failed.");
+      setAssets(body.items ?? []);
+      setNotice("Meta assets refreshed. " + (body.discovered ?? 0) + " Facebook Pages discovered.");
+      setMetaStepUpCode("");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Meta asset discovery failed."); }
+    finally { setBusy(false); }
+  }
+
+  async function disconnectMeta(connectionId: string) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const base = await getMeBuMIPApiBase();
+      await verifyMetaStepUp(base);
+      const response = await fetch(base + "/v1/tenants/" + encodeURIComponent(tenantId) + "/meta/connections/" + encodeURIComponent(connectionId), {
+        method: "DELETE", credentials: "include", headers: { ...csrf() },
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? "Meta disconnection failed.");
+      setMetaStepUpCode("");
+      setNotice("Meta connection removed. Remote revocation: " + (body.remoteRevocation ?? "not_attempted") + ".");
+      await load(tenantId);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Meta disconnection failed."); }
     finally { setBusy(false); }
   }
 
@@ -136,9 +206,19 @@ export function CustomerWorkspace() {
         {teamMessage && <p role="status">{teamMessage}</p>}
       </div>
       <div className="panel">
-        <div className="panel-head"><div><h3>Connect Meta Business</h3><p>OAuth and asset selection will be enabled after Meta app prerequisites and provider-issued credentials are configured.</p></div></div>
+        <div className="panel-head"><div><h3>Connect Meta Business</h3><p>Connect a Facebook Business identity and discover its Pages and linked Instagram Professional accounts.</p></div></div>
         <p>{data?.providerReadiness.message ?? "Checking provider readiness…"}</p>
-        <button type="button" disabled={busy || data?.providerReadiness.metaOAuth !== "ready"} onClick={() => void connectMeta()}>Connect Meta Business</button>
+        {data?.providerReadiness.graphApiVersion && <p>Configured Graph API version: {data.providerReadiness.graphApiVersion}</p>}
+        <label>Authenticator code for Meta actions<input inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={metaStepUpCode} onChange={(event) => setMetaStepUpCode(event.target.value)} /></label>
+        <button type="button" disabled={busy || !tenantId || data?.providerReadiness.metaOAuth !== "ready" || metaStepUpCode.length !== 6} onClick={() => void connectMeta()}>Verify MFA and connect Meta</button>
+        {(data?.connections ?? []).filter((connection) => connection.status === "connected").map((connection) => <div className="phase-row" key={connection.id}>
+          <div className="phase-copy"><strong>Meta business connection</strong><small>{connection.scopes.join(", ") || "Permissions not returned"}</small></div>
+          <span className="status complete">connected</span>
+          <button type="button" disabled={busy || metaStepUpCode.length !== 6} onClick={() => { setSelectedConnectionId(connection.id); void discoverMetaAssets(); }}>Discover assets</button>
+          <button type="button" disabled={busy || metaStepUpCode.length !== 6} onClick={() => void disconnectMeta(connection.id)}>Disconnect</button>
+        </div>)}
+        {assets.length > 0 && <div className="api-table-wrap"><table><thead><tr><th>Facebook Page</th><th>Instagram Business</th><th>Availability</th></tr></thead><tbody>{assets.map((asset) => <tr key={asset.providerAssetId}><td>{asset.name}<small>{asset.tasks.join(", ")}</small></td><td>{asset.instagramBusinessAccount?.username ?? (asset.instagramBusinessAccount?.id ? "Linked account" : "Not linked")}</td><td>{asset.status}</td></tr>)}</tbody></table></div>}
+        {data?.providerReadiness.metaOAuth !== "ready" && <button type="button" disabled>Meta connection unavailable until MAC provider prerequisites are complete</button>}
       </div>
     </>}
   </section>;
