@@ -59,12 +59,17 @@ export function registerTenantMemberRoutes(app: FastifyInstance, db: Db): void {
           const existing = await db.collection("memberships").findOne({ tenantId, userId: String(user._id), status: "active" }, { session });
           if (existing) throw new Error("USER_ALREADY_MEMBER");
         }
+        await db.collection("tenantInvitations").updateMany(
+          { tenantId, email, pendingKey: { $type: "string" }, acceptedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $lte: now } },
+          { $unset: { pendingKey: "" } },
+          { session },
+        );
         const pending = await db.collection("tenantInvitations").findOne({
           tenantId, email, acceptedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: now },
         }, { session });
         if (pending) throw new Error("INVITATION_ALREADY_PENDING");
         const inserted = await db.collection("tenantInvitations").insertOne({
-          tenantId, email, role: parsed.data.role, tokenHash: hashToken(token),
+          tenantId, email, role: parsed.data.role, tokenHash: hashToken(token), pendingKey: hashToken(`${tenantId}:${email}`),
           invitedBy: resolved.principal.userId, createdAt: now, expiresAt,
         }, { session });
         invitationId = String(inserted.insertedId);
@@ -96,7 +101,7 @@ export function registerTenantMemberRoutes(app: FastifyInstance, db: Db): void {
           const revokedAt = new Date();
           const revoked = await db.collection("tenantInvitations").updateOne(
             { _id: new ObjectId(invitationId), acceptedAt: { $exists: false }, revokedAt: { $exists: false } },
-            { $set: { revokedAt, revokeReason: "email_delivery_failed" } },
+            { $set: { revokedAt, revokeReason: "email_delivery_failed" }, $unset: { pendingKey: "" } },
             { session: revokeSession },
           );
           if (revoked.modifiedCount === 1) {
@@ -166,7 +171,7 @@ export function registerTenantMemberRoutes(app: FastifyInstance, db: Db): void {
             revokedAt: { $exists: false },
             expiresAt: { $gt: now },
           },
-          { $set: { acceptedAt: now, acceptedBy: resolved.principal.userId } },
+          { $set: { acceptedAt: now, acceptedBy: resolved.principal.userId }, $unset: { pendingKey: "" } },
           { session },
         );
         if (consumed.modifiedCount !== 1) throw new Error("INVITATION_ALREADY_USED");
@@ -256,7 +261,7 @@ export function registerTenantMemberRoutes(app: FastifyInstance, db: Db): void {
       await session.withTransaction(async () => {
         const result = await db.collection("tenantInvitations").updateOne(
           { _id: new ObjectId(invitationId), tenantId, acceptedAt: { $exists: false }, revokedAt: { $exists: false } },
-          { $set: { revokedAt, revokedBy: resolved.principal.userId } },
+          { $set: { revokedAt, revokedBy: resolved.principal.userId }, $unset: { pendingKey: "" } },
           { session },
         );
         if (!result.matchedCount) throw new Error("PENDING_INVITATION_NOT_FOUND");
