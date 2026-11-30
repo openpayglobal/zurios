@@ -273,22 +273,45 @@ export function registerAdminRoutes(app: FastifyInstance, db: Db): void {
       status: z.enum(["active", "suspended"]).optional(),
     }).refine((value) => value.role !== undefined || value.status !== undefined).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST" });
-    const target = await db.collection("users").findOne({ _id: new ObjectId(userId), platformRole: { $in: ["platform_admin", "platform_operator", "platform_auditor"] } });
-    if (!target) return reply.code(404).send({ error: "PLATFORM_ADMIN_NOT_FOUND_OR_PROTECTED" });
     const now = new Date();
-    const set: Record<string, unknown> = { updatedAt: now, platformAdminUpdatedBy: resolved.principal.userId };
-    if (parsed.data.role) set.platformRole = parsed.data.role;
-    if (parsed.data.status) set.platformAdminStatus = parsed.data.status;
-    await db.collection("users").updateOne({ _id: target._id }, { $set: set });
-    if (parsed.data.status === "suspended") {
-      await db.collection("sessions").updateMany({ userId, revokedAt: { $exists: false } }, { $set: { revokedAt: now, revokeReason: "platform_admin_suspended" } });
+    const session = db.client.startSession();
+    let updatedRole: string | undefined;
+    let updatedStatus: string | undefined;
+    try {
+      await session.withTransaction(async () => {
+        const target = await db.collection("users").findOne({
+          _id: new ObjectId(userId),
+          platformRole: { $in: ["platform_admin", "platform_operator", "platform_auditor"] },
+        }, { session });
+        if (!target) throw new Error("PLATFORM_ADMIN_NOT_FOUND_OR_PROTECTED");
+        const set: Record<string, unknown> = { updatedAt: now, platformAdminUpdatedBy: resolved.principal.userId };
+        if (parsed.data.role) set.platformRole = parsed.data.role;
+        if (parsed.data.status) set.platformAdminStatus = parsed.data.status;
+        const result = await db.collection("users").updateOne({ _id: target._id }, { $set: set }, { session });
+        if (!result.matchedCount) throw new Error("PLATFORM_ADMIN_NOT_FOUND_OR_PROTECTED");
+        if (parsed.data.status === "suspended") {
+          await db.collection("sessions").updateMany(
+            { userId, revokedAt: { $exists: false } },
+            { $set: { revokedAt: now, revokeReason: "platform_admin_suspended" } },
+            { session },
+          );
+        }
+        updatedRole = parsed.data.role ?? String(target.platformRole);
+        updatedStatus = parsed.data.status ?? String(target.platformAdminStatus ?? "active");
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId, action: "platform.admin.updated",
+          targetType: "platform_admin", targetId: userId, outcome: "success",
+          correlationId: request.id,
+          metadata: { ...(parsed.data.role ? { role: parsed.data.role } : {}), ...(parsed.data.status ? { status: parsed.data.status } : {}) },
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "PLATFORM_ADMIN_NOT_FOUND_OR_PROTECTED") return reply.code(404).send({ error: error.message });
+      throw error;
+    } finally {
+      await session.endSession();
     }
-    await appendAuditEvent(db, {
-      actorUserId: resolved.principal.userId, action: "platform.admin.updated", targetType: "platform_admin", targetId: userId,
-      outcome: "success", correlationId: request.id,
-      metadata: { ...(parsed.data.role ? { role: parsed.data.role } : {}), ...(parsed.data.status ? { status: parsed.data.status } : {}) },
-    });
-    return reply.send({ id: userId, role: parsed.data.role ?? target.platformRole, status: parsed.data.status ?? target.platformAdminStatus ?? "active" });
+    return reply.send({ id: userId, role: updatedRole, status: updatedStatus });
   });
 
   app.get("/v1/mac/admin-invitations", async (request, reply) => {
