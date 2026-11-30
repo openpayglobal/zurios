@@ -124,7 +124,7 @@ test("Meta OAuth routes enforce tenant/session/step-up, persist encrypted long-l
     assert.equal(authorizationUrl.origin, "https://www.facebook.com");
     assert.equal(authorizationUrl.pathname, "/v27.0/dialog/oauth");
     const state = authorizationUrl.searchParams.get("state")!;
-    const stateHash = (await import("node:crypto")).createHash("sha256").update(state).digest("hex");
+    const stateHash = createHmac("sha256", process.env.META_APP_SECRET!).update("zuri:meta-oauth-state:v1\\0", "utf8").update(state, "utf8").digest("hex");
     const storedState = await db.collection("metaOAuthStates").findOne({ stateHash });
     assert.ok(storedState);
     assert.equal(JSON.stringify(storedState).includes(state), false);
