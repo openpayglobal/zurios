@@ -46,15 +46,18 @@ type OverviewData={scope:string;generatedAt:string;counts?:Record<string,number|
 type ManagedSigningKey={id:string;name:string;status:string;purpose:string;algorithm:string;environment:string;keyId:string;projectId:string};
 type ProviderStatus={status?:string;configured?:boolean};
 type InfrastructureInventory={
- keyrings?:{
-  workloadIdentity?:{managedSigning?:ManagedSigningKey[]};
-  userSessionJwt?:{managedSigning?:ManagedSigningKey[]};
-  auditSigning?:{managedSigning?:ManagedSigningKey[];status?:string};
-  mfaEncryption?:{configured?:boolean;status?:string};
+ generatedAt:string;
+ environment:string;
+ database:{configured:boolean;topology:{replicaSet:boolean;writablePrimary:boolean;transactionsAvailable:boolean};source:string;note:string};
+ keyrings:{
+  workloadIdentity:{managedSigning:ManagedSigningKey[];status:string};
+  userSessionJwt:{managedSigning:ManagedSigningKey[];status:string;legacyConfigured:boolean;legacyAlgorithm:string};
+  auditSigning:{managedSigning:ManagedSigningKey[];status:string;configured:boolean};
+  mfaEncryption:{configured:boolean;status:string;source:string};
  };
- apiOrigins?:{items?:string[];status?:string};
- providers?:Record<string,ProviderStatus>;
- secretStore?:{status?:string;reason?:string};
+ apiOrigins:{items:string[];status:string;apiOrigins:{zuriOs:string;mebumip:string};revision:number;source:string};
+ providers:Record<string,ProviderStatus>;
+ secretStore:{status:string;reason:string};
 };
 type RuntimeConfig={revision:number;allowedOrigins:string[];apiOrigins:{zuriOs:string;mebumip:string};publicSettings:{accessRequestsEnabled:boolean;privacyNoticeUrl:string|null;[key:string]:unknown}};
 type MacSecretMetadata={secretId:string;version:number;allowedServices:string[];environment:string;updatedAt?:string;revokedAt?:string};
@@ -429,7 +432,7 @@ export default function App(){
  const auditEvents=(data.data??[]) as AuditEventRow[];
  const grants=(data.data??[]) as BreakGlassGrantRow[];
  const configRows=(data.data??[]) as ConfigRow[];
- const infrastructure=(data.data??{}) as InfrastructureInventory;
+ const infrastructure=(data.data as InfrastructureInventory|undefined)??{generatedAt:"",environment:"unknown",database:{configured:false,topology:{replicaSet:false,writablePrimary:false,transactionsAvailable:false},source:"unknown",note:""},keyrings:{workloadIdentity:{managedSigning:[],status:"unknown"},userSessionJwt:{managedSigning:[],status:"unknown",legacyConfigured:false,legacyAlgorithm:"unknown"},auditSigning:{managedSigning:[],status:"unknown",configured:false},mfaEncryption:{configured:false,status:"unknown",source:"unknown"}},apiOrigins:{items:[],status:"unknown",apiOrigins:{zuriOs:"",mebumip:""},revision:0,source:"unknown"},providers:{},secretStore:{status:"unknown",reason:""}};
  const runtimeConfig=data.runtimeConfig??null;
  const tenants=(data.data??[]) as TenantRow[];
  const accessRequests=(data.data??[]) as AccessRequestRow[];
