@@ -798,7 +798,17 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
           const recoveryHash = hashToken(normalizeMfaRecoveryCode(parsed.data.recoveryCode));
           const consumed = await db.collection("users").updateOne(
             { _id: user._id, status: "active", mfaEnabled: true, mfaRecoveryCodeHashes: recoveryHash },
-            { $pull: { mfaRecoveryCodeHashes: recoveryHash } },
+            [{
+              $set: {
+                mfaRecoveryCodeHashes: {
+                  $filter: {
+                    input: { $ifNull: ["$mfaRecoveryCodeHashes", []] },
+                    as: "recoveryHash",
+                    cond: { $ne: ["$recoveryHash", recoveryHash] },
+                  },
+                },
+              },
+            }],
             { session },
           );
           if (consumed.modifiedCount !== 1) throw new Error("MFA_CODE_INVALID");
