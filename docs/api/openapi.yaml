@@ -1118,7 +1118,40 @@ paths:
       operationId: getPublicRuntimeConfiguration
       summary: Read the non-secret public runtime configuration with ETag support
       responses:
-        "200": {description: Public settings and API origins}
+        "200":
+          description: Non-secret public settings, approved browser origins and API origins; private settings and secret values are excluded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revision, allowedOrigins, apiOrigins, publicSettings]
+                properties:
+                  revision: {type: integer, minimum: 0}
+                  allowedOrigins:
+                    type: array
+                    minItems: 1
+                    maxItems: 20
+                    items: {type: string, format: uri}
+                  apiOrigins:
+                    type: object
+                    required: [zuriOs, mebumip]
+                    properties:
+                      zuriOs: {type: string, format: uri}
+                      mebumip: {type: string, format: uri}
+                  publicSettings:
+                    type: object
+                    required: [accessRequestsEnabled, privacyNoticeUrl]
+                    properties:
+                      accessRequestsEnabled: {type: boolean}
+                      privacyNoticeUrl:
+                        oneOf:
+                          - {type: string, format: uri}
+                          - {type: "null"}
+                      supportEmail: {type: string, format: email, nullable: true}
+                      supportUrl: {type: string, format: uri, nullable: true}
+                      defaultLocale: {type: string, nullable: true}
+                      defaultCurrency: {type: string, pattern: "^[A-Z]{3}$", nullable: true}
+                      timezone: {type: string, nullable: true}
         "400": {description: Invalid conditional request header}
         "304": {description: Configuration has not changed}
         "503": {description: Runtime configuration is temporarily unavailable}
