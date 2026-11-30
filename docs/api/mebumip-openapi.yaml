@@ -117,25 +117,6 @@ paths:
         "400": {description: Invalid profile}
         "401": {description: Authentication required}
         "403": {description: Tenant write permission required}
-  /v1/workspace/onboarding/meta/connect:
-    post:
-      tags: [Customer Workspace]
-      operationId: beginCustomerMetaConnection
-      summary: Begin Meta OAuth connection when provider prerequisites are configured
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [tenantId]
-              properties:
-                tenantId: {type: string}
-      responses:
-        "401": {description: Authentication required}
-        "403": {description: Tenant Meta connection permission required}
-        "202": {description: "Meta OAuth flow accepted when provider configuration is ready"}
-        "503": {description: "Meta OAuth is not configured; no connection is created"}
   /v1/tenants/{tenantId}/members:
     get:
       tags: [Customer Workspace]
