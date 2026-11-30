@@ -472,7 +472,7 @@ export function registerAdminRoutes(app: FastifyInstance, db: Db): void {
     const { invitationId } = request.params as { invitationId: string };
     if (!ObjectId.isValid(invitationId)) return reply.code(400).send({ error: "INVALID_INVITATION_ID" });
     const revokedAt = new Date();
-    const result = await db.collection("platformAdminInvitations").updateOne({ _id: new ObjectId(invitationId), acceptedAt: { $exists: false }, revokedAt: { $exists: false } }, { $set: { revokedAt, revokedBy: resolved.principal.userId } });
+    const result = await db.collection("platformAdminInvitations").updateOne({ _id: new ObjectId(invitationId), acceptedAt: { $exists: false }, revokedAt: { $exists: false } }, { $set: { revokedAt, revokedBy: resolved.principal.userId }, $unset: { pendingKey: "" } });
     if (!result.matchedCount) return reply.code(404).send({ error: "PENDING_PLATFORM_ADMIN_INVITATION_NOT_FOUND" });
     await appendAuditEvent(db, { actorUserId: resolved.principal.userId, action: "platform.admin.invitation.revoked", targetType: "platform_admin_invitation", targetId: invitationId, outcome: "success", correlationId: request.id });
     return reply.code(204).send();
