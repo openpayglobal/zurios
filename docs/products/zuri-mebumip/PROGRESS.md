@@ -380,4 +380,4 @@ Verified the exact branch-scoped `VITE_DEMO_PASSWORD` against the three stored A
 - Added a Vercel serverless API handler, dedicated local development entrypoint and lazy MongoDB readiness initialization.
 - Source commit `66c75d9385cd30200bcb83f74fa09df26d553d1d` passed lint, typecheck, tests and build; documentation commit `d30c414c2d3a6480ac41dc237374dcf05e671ed2` passed CI and all four Vercel deployment checks reported success.
 - Deployed runtime health, database connectivity, authentication and MAC secret delivery remain unverified; runtime-log access returned 403. Meta credentials/provider prerequisites remain deferred.
-- See the [project-wide implementation audit](../../security/PROJECT-WIDE-AUDIT-2026-11.md) for complete findings and open gates.
+- See `docs/security/PROJECT-WIDE-AUDIT-2026-11.md` for complete findings and open gates.
