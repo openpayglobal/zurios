@@ -103,6 +103,7 @@ export function registerMetaRoutes(app: FastifyInstance, db: Db, dependencies: M
       states: new MetaOAuthStateService(db, {
         redirectUri: configured.redirectUri,
         allowInsecureLocalhost: configured.allowInsecureLocalhost,
+        stateHashSecret: config.META_APP_SECRET!,
       }),
     };
   };
