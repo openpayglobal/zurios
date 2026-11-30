@@ -11,7 +11,7 @@ const {
   createMetaConnection, getMetaAccessToken, getMetaConnection, listMetaConnections,
   revokeMetaConnection, rotateMetaConnectionEncryptionKey,
 } = await import("./meta-connections.js");
-const { verifyAuditChain } = await import("./security.js");
+const { verifyAuditChain } = await import("./audit-service.js");
 
 const oldKey = "11".repeat(32);
 const newKey = "22".repeat(32);
