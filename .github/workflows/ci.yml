@@ -20,7 +20,7 @@ jobs:
           node-version: 22
       - name: Install workspace dependencies
         run: |
-          if [ -f pnpm-lock.yaml ]; then
+          if [ -f pnpm-lock.yaml ] && ! git diff HEAD^ HEAD -- 'package.json' 'apps/*/package.json' 'packages/*/package.json' 'pnpm-workspace.yaml' | grep -q .; then
             pnpm install --frozen-lockfile
           else
             pnpm install --no-frozen-lockfile
