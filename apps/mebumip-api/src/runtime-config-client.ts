@@ -176,14 +176,22 @@ let cachedUntil = 0;
 let inFlight: Promise<MacRuntimeConfig | null> | null = null;
 
 export async function getMacRuntimeConfig(forceRefresh = false, oidcToken?: string): Promise<MacRuntimeConfig | null> {
-  if (!process.env.VERCEL && !process.env.VERCEL_ENV && !oidcToken) return null;
   if (!forceRefresh && cached && Date.now() < cachedUntil) return cached;
   if (inFlight) return inFlight;
 
   inFlight = (async () => {
-    // Never accept identity material from an inbound HTTP request. Mint the
-    // workload token inside this Vercel function invocation.
-    const token = oidcToken ?? await getVercelOidcToken();
+    // Prefer the request-scoped token supplied by Fastify. If it is absent,
+    // use Vercel's request context/environment helper. Local development
+    // without a linked Vercel OIDC token simply has no remote MAC snapshot.
+    let token = oidcToken;
+    if (!token) {
+      try {
+        token = await getVercelOidcToken();
+      } catch (error) {
+        if (!process.env.VERCEL && !process.env.VERCEL_ENV) return null;
+        throw error;
+      }
+    }
     const response = await fetch(MAC_RUNTIME_CONFIG_URL, buildMacRuntimeConfigRequest(token));
     if (!response.ok) throw new Error(`MAC_RUNTIME_CONFIG_UNAVAILABLE_${response.status}`);
     const body = validateMacRuntimeConfig(await response.json());
