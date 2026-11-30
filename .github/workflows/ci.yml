@@ -66,6 +66,9 @@ jobs:
 
   commit-generated-lockfile:
     if: github.event_name == 'push' && github.ref == 'refs/heads/feat/mac-secrets-user-workflow-v2'
+    concurrency:
+      group: pnpm-lockfile-bootstrap
+      cancel-in-progress: false
     needs: validate
     runs-on: ubuntu-latest
     permissions:
