@@ -71,7 +71,7 @@ function frontendReturnUrl(status: string, tenantId: string, connectionId?: stri
   const origin = config.CORS_ORIGINS.split(",").map((value) => value.trim()).find(Boolean);
   if (!origin) return null;
   const target = new URL("/", origin);
-  target.searchParams.set("section", "connections");
+  target.searchParams.set("section", "customer-workspace");
   target.searchParams.set("meta_connection", status);
   target.searchParams.set("tenantId", tenantId);
   if (connectionId) target.searchParams.set("connectionId", connectionId);
