@@ -107,6 +107,11 @@ app.get("/health/live", async () => ({
 }));
 
 app.get("/health/ready", async (_request, reply) => {
+  try {
+    await initializeDatabase();
+  } catch {
+    return reply.code(503).send({ status: "not_ready", reason: "database_unavailable" });
+  }
   if (!config.MONGODB_URI) {
     return reply.code(503).send({ status: "not_ready", reason: "database_not_configured" });
   }
