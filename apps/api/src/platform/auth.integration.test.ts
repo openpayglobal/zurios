@@ -209,7 +209,7 @@ test("invitation acceptance and password login use active tenant membership", {s
   assert.equal(await db.collection("memberships").countDocuments({userId:user.userId}),membershipsBeforeReview);
 
   const platformSwitch=await app.inject({method:"POST",url:"/auth/workspace/switch",headers:{authorization:"Bearer "+platformLoginSession.accessToken},payload:{tenantId:tenant.tenantId}});
-  assert.equal(platformSwitch.statusCode,200);
+  assert.equal(platformSwitch.statusCode,200,platformSwitch.body);
   const oldPlatformMe=await app.inject({method:"GET",url:"/auth/me",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
   assert.equal(oldPlatformMe.statusCode,401);
   const routeLogin=await app.inject({method:"POST",url:"/auth/login",payload:{email:"auth@example.test",password:newPassword,tenantSlug:tenant.slug}});
