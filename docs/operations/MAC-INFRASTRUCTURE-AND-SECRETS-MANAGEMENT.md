@@ -260,3 +260,12 @@ The platform-admin secret inventory endpoint now emits a signed audit event for 
 - Implementation commits: `1ef37a815762de42ca31d72fa89680277b36de34`, `3b0bddc1865116fdbd03ebc96eca64ea43ea5bb8`; request-policy/test commits: `3ce2a6ec7263a0861e2553edd86fd704c910bb1a`, `cc89ed6fb90646cc8eb0112ba2e416f52067d043`.
 - Exact-head push CI run `45388310743` and PR CI run `45388317050` both passed install, Mongo replica-set setup, both OpenAPI validations, route-drift validation, documentation mirror validation, typecheck, tests and build on `cc89ed6fb90646cc8eb0112ba2e416f52067d043`.
 - This verifies source and CI only. Live Vercel deployment and Production MAC/OIDC/AWS acceptance remain blocked by Vercel `build-rate-limit` and unprovisioned Production dependencies.
+
+
+## 29 November 2026 — identity and envelope hardening checkpoint
+
+- Corrected the Vercel team owner ID in both the MAC runtime-config verifier and the AWS secret-vault workload verifier. The authoritative team ID is `team_Gn7gvUwfzUbCZpxOIRrYK5g` (without a trailing character).
+- MAC secret decryption now requires the envelope KMS key ARN to match `MAC_SECRETS_KMS_KEY_ARN`; an altered database envelope cannot choose a different KMS key. Regression tests cover missing and substituted key ARNs.
+- MeBuMIP API uses an explicit Vercel serverless function entrypoint and lazy database readiness. MAC remains the source of approved runtime-safe settings and application secrets; this does not update Vercel's native project environment-variable store.
+- Source CI passed lint, typecheck, tests and build on `66c75d9385cd30200bcb83f74fa09df26d553d1d`; all four Vercel deployment checks reported success on `d30c414c2d3a6480ac41dc237374dcf05e671ed2`.
+- Runtime acceptance is still outstanding because Vercel log/environment access returned 403 and AWS OIDC/STS/KMS Production resources remain unprovisioned. See the [project-wide audit](../security/PROJECT-WIDE-AUDIT-2026-11.md).
