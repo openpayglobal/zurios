@@ -92,15 +92,20 @@ function hasRecentStepUp(stepUpUntil: Date | undefined): boolean {
  * No route accepts or returns provider tokens.
  */
 export function registerMetaRoutes(app: FastifyInstance, db: Db, dependencies: MetaRouteDependencies = {}): void {
-  const configured = configuredServices(dependencies);
-  if (!configured) app.log.info("Meta provider actions unavailable: provider and token-vault configuration is incomplete");
-  const states = configured ? new MetaOAuthStateService(db, {
-    redirectUri: configured.redirectUri,
-    allowInsecureLocalhost: configured.allowInsecureLocalhost,
-  }) : null;
-  const oauth = configured?.oauth;
-  const graph = configured?.graph;
-  const vault = configured?.vault;
+  // Resolve provider configuration inside each request, after the server's
+  // preHandler has refreshed the MAC runtime-secret snapshot. This makes
+  // rotation/revocation effective without redeployment.
+  const getServices = () => {
+    const configured = configuredServices(dependencies);
+    if (!configured) return null;
+    return {
+      ...configured,
+      states: new MetaOAuthStateService(db, {
+        redirectUri: configured.redirectUri,
+        allowInsecureLocalhost: configured.allowInsecureLocalhost,
+      }),
+    };
+  };
 
   app.addHook("onRequest", async (request, reply) => {
     if ((request.routeOptions.url ?? "").includes("/meta/")) {
@@ -118,7 +123,9 @@ export function registerMetaRoutes(app: FastifyInstance, db: Db, dependencies: M
       return reply.code(403).send({ error: "TENANT_ACCESS_DENIED" });
     }
     if (!hasRecentStepUp(resolved.stepUpUntil)) return reply.code(403).send({ error: "STEP_UP_REQUIRED", action: "POST /v1/auth/step-up" });
-    if (!configured || !states || !oauth) return reply.code(503).send({ error: "META_NOT_CONFIGURED" });
+    const services = getServices();
+    if (!services) return reply.code(503).send({ error: "META_NOT_CONFIGURED" });
+    const { states, oauth } = services;
     const parsed = startSchema.safeParse(request.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST", details: parsed.error.flatten() });
     const scopes = [...new Set(parsed.data.scopes ?? META_PAGES_INSTAGRAM_SCOPES)] as MetaOAuthScope[];
@@ -137,7 +144,9 @@ export function registerMetaRoutes(app: FastifyInstance, db: Db, dependencies: M
   });
 
   app.get("/v1/meta/oauth/callback", async (request, reply) => {
-    if (!configured || !states || !oauth || !vault) return reply.code(503).send({ error: "META_NOT_CONFIGURED" });
+    const services = getServices();
+    if (!services) return reply.code(503).send({ error: "META_NOT_CONFIGURED" });
+    const { states, oauth, vault } = services;
     const parsed = callbackSchema.safeParse(request.query);
     if (!parsed.success) return reply.code(400).send({ error: "INVALID_OAUTH_CALLBACK" });
     const pending = await states.getPendingContext(parsed.data.state);
@@ -225,7 +234,9 @@ export function registerMetaRoutes(app: FastifyInstance, db: Db, dependencies: M
       return reply.code(403).send({ error: "TENANT_ACCESS_DENIED" });
     }
     if (!hasRecentStepUp(resolved.stepUpUntil)) return reply.code(403).send({ error: "STEP_UP_REQUIRED", action: "POST /v1/auth/step-up" });
-    if (!configured || !vault || !graph) return reply.code(503).send({ error: "META_NOT_CONFIGURED" });
+    const services = getServices();
+    if (!services) return reply.code(503).send({ error: "META_NOT_CONFIGURED" });
+    const { vault, graph } = services;
     try {
       const result = await discoverMetaPages(db, vault, graph, {
         tenantId,
@@ -258,6 +269,9 @@ export function registerMetaRoutes(app: FastifyInstance, db: Db, dependencies: M
     const existing = await db.collection("metaConnections").findOne({ tenantId, connectionId, status: "connected" });
     if (!existing) return reply.code(404).send({ error: "META_CONNECTION_NOT_FOUND" });
     let remoteRevocation: "succeeded" | "failed" | "not_attempted" = "not_attempted";
+    const services = getServices();
+    const graph = services?.graph;
+    const vault = services?.vault;
     if (graph && vault && typeof existing.providerUserId === "string") {
       try {
         const accessToken = await getMetaAccessToken(db, vault, tenantId, connectionId);
