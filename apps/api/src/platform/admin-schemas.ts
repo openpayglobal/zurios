@@ -10,10 +10,10 @@ export const inviteUserSchema=z.object({
 });
 export const createApprovalRequestSchema=z.object({
  action:approvalActionSchema,targetType:z.string().min(2).max(80),targetId:z.string().min(1).max(200),
- payload:z.record(z.unknown()).default({}),reason:reasonSchema,ttlSeconds:z.number().int().min(300).max(7*24*60*60).default(24*60*60)
+ payload:z.record(z.string(),z.unknown()).default({}),reason:reasonSchema,ttlSeconds:z.number().int().min(300).max(7*24*60*60).default(24*60*60)
 });
 export const approvalDecisionSchema=z.object({reason:z.string().min(10).max(1000)});
-export const policySimulationSchema=z.object({subject:z.record(z.unknown()).default({}),resource:z.record(z.unknown()).default({}),action:z.string().min(1),environment:z.record(z.unknown()).default({})});
+export const policySimulationSchema=z.object({subject:z.record(z.string(),z.unknown()).default({}),resource:z.record(z.string(),z.unknown()).default({}),action:z.string().min(1),environment:z.record(z.string(),z.unknown()).default({})});
 export const auditExportFiltersSchema=z.object({
  action:z.string().optional(),actorUserId:z.string().optional(),resourceType:z.string().optional(),
  outcome:z.enum(["success","denied","failure"]).optional(),correlationId:z.string().optional(),
