@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Db, Document } from "mongodb";
-import { withAuditTransaction } from "./security.js";
+import { withAuditTransaction } from "./audit-service.js";
 import type { MetaTokenVault } from "./meta-token-vault.js";
 
 export interface MetaConnectionDocument extends Document {
