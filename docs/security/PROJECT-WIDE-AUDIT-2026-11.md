@@ -149,7 +149,7 @@ Repository tree: 237 tracked files at this checkpoint. Focused review included:
 
 - Platform workspace selection is a client choice only; the server independently rechecks active platform grants and active global identity before creating a platform session.
 - A Meta provider denial query parameter is fail-closed: the one-time OAuth state is consumed and no connection/token is created.
-- OAuth state is generated from 32 cryptographically random bytes (256 bits); SHA-256 is used as a one-way database lookup digest. It is not a password hash.
+- OAuth state is generated from 32 cryptographically random bytes (256 bits); the database lookup value is a domain-separated HMAC-SHA-256 keyed by the provider-managed state-hash secret. Raw OAuth state is not persisted. This is a keyed lookup digest, not a password hash.
 - The custom rate limiter is deliberately MongoDB-backed to enforce shared budgets across horizontally scaled Vercel instances. It is not equivalent to a per-process in-memory limiter.
 
 ### Residual risks and release blockers
@@ -161,3 +161,46 @@ Repository tree: 237 tracked files at this checkpoint. Focused review included:
 - Meta OAuth and Page/Instagram asset discovery are a foundation only. No real Meta app/portfolio credentials or App Review approvals have been confirmed. Webhooks, publishing, inbox/comments, insights, ads, WhatsApp and third-party integrations remain unimplemented or gated.
 
 **Conclusion:** this checkpoint records implementation and remediation work, not a passed security audit. No compliance certification, production readiness or completion claim is made.
+
+
+## 30 November 2026 — infrastructure and regression follow-up
+
+### Repository and CI
+
+- Recursive tree inspection completed without truncation: 237 tracked files, including 130 TypeScript/TSX source files, 46 test files and 45 documentation files.
+- Current work remains on `feat/mac-secrets-user-workflow-v2`; PR #18 is still draft and unmerged. The current change set has not been accepted as release-ready.
+- The earlier MeBuMIP OAuth provider factory type error was corrected by making the state-hash secret provider-managed rather than caller-supplied. The customer OAuth callback assertion was aligned with the active customer-workspace route.
+- OAuth state integration expectations now match the domain-separated keyed HMAC implementation; the tests no longer expect an unkeyed SHA-256 digest.
+- The separate MeBuMIP Phase 1 workflow now pins checkout, pnpm setup, Node setup and the MongoDB image digest; checkout credentials are disabled and permissions are read-only.
+- Platform admin integration coverage now enrolls MFA and performs session-bound step-up before testing privileged platform mutations. The prior test attempted the mutation after disabling MFA, while the route correctly denied the operation.
+- MeBuMIP TOTP step-up still requires exact-head confirmation. The integration test now verifies that the persisted encrypted secret round-trips to the enrollment secret, checks cookie-session identity and uses a fresh TOTP time step. The latest CI run must confirm whether this resolves the 403.
+- A previous Vercel API build on commit `7fda965` failed because the auth integration test redeclared `platformLogin`; the later source revision uses distinct variable names. No deployment for the latest candidate SHA has yet been verified.
+
+### Vercel account inventory (read-only)
+
+- Four linked projects are present: `zurios`, `zurios-api`, `zuri-mebumip` and `zuri-mebumip-api`. The retired duplicate `web` and `web-ojqo` projects were not found in this project inventory.
+- The verified Zuri OS domains `zurios.vercel.app` and `zurios-api.vercel.app` are attached to their respective projects.
+- Latest deployment metadata is Preview/non-Production. The Zuri OS frontend's latest deployment was READY on an earlier commit; the API's latest deployment was ERROR on an earlier commit. The latest MeBuMIP frontend/API deployment records were CANCELED; an earlier MeBuMIP API Preview was READY.
+- No deployment for the latest candidate commit was found across the four projects at the time of inspection. No Production promotion or live health acceptance is claimed.
+- Zuri OS project environment variables were scoped to Preview for the feature branch. No Production environment values were present. MeBuMIP frontend/API projects had no environment variables in the inspected inventory.
+- Zuri OS project SSO protection is enabled with `all_except_custom_domains`; MeBuMIP project SSO protection is enabled for Preview. Do not change these access policies without explicit owner approval and a tested access plan.
+
+### MongoDB Atlas inventory (read-only)
+
+- The only Atlas project is `Project 0`, containing one unpaused Free cluster, `Cluster0`, on AWS `EU_WEST_3`, running MongoDB 8.0.39.
+- The cluster has no open Atlas alerts. It is not a Production-grade backup/restore acceptance environment; Free tier does not establish the required Production backup/PITR guarantees.
+- The Atlas network access list includes `0.0.0.0/0` (“Access from anywhere”). This is a critical exposure to remove after a verified Vercel static-egress/private-network path is in place; removing it before that could disconnect the application, so no change was made.
+- Database inventory includes `zuri_demo` with 26 collections, `sample_mflix`, `admin` and `local`. The `zuri_os` database currently has no collections. No separate populated Production Zuri OS database was found.
+- Database users include a broad `atlasAdmin` account, scoped `readWrite` runtime/Preview users for `zuri_os`, and a `readWrite` demo runtime user for `zuri_demo`. Rotate/restrict administrative access only after confirming the account owner and operational dependencies.
+
+### Updated release blockers
+
+1. Complete exact-head CI, including the TOTP and platform-admin regression tests, and CodeQL.
+2. Obtain independent review and configure required branch protections on `main` and the integration branch; all inspected branches were unprotected.
+3. Provision an approved paid/production MongoDB topology with backups/PITR, restrict Atlas ingress after Vercel egress is verified, and remove unused elevated database access.
+4. Configure Production environment/secret delivery and verify MAC runtime fetch using workload identity; Preview-only Vercel variables are not Production acceptance.
+5. Produce successful deployments for the latest candidate SHA and verify API readiness, frontend-to-API calls, custom-domain aliases and authenticated multi-workspace journeys.
+6. Complete independent security acceptance, immutable external audit archive, backup/restore drill, browser E2E and operational monitoring.
+7. Complete Meta prerequisites (portfolio, app credentials, App Review, webhooks) before claiming any of objectives A–E operational.
+
+**This follow-up is a read-only infrastructure snapshot plus source/test remediation record. No Production data was modified, no Atlas network policy was changed, no Vercel environment secrets were read or altered, and no deployment was promoted.**
