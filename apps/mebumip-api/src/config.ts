@@ -2,6 +2,8 @@ import { z } from "zod";
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  VERCEL: z.string().optional(),
+  VERCEL_ENV: z.enum(["production", "preview", "development"]).optional(),
   API_HOST: z.string().default("0.0.0.0"),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4100),
   MONGODB_URI: z.string().url().optional(),
@@ -52,7 +54,7 @@ const runtimeSchema = envSchema.superRefine((value, context) => {
   } else if (value.MFA_ENCRYPTION_ACTIVE_KEY_ID) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["MFA_ENCRYPTION_ACTIVE_KEY_ID"], message: "An active key ID requires MFA_ENCRYPTION_KEYRING" });
   }
-  if (value.NODE_ENV === "production" && !value.MONGODB_URI) {
+  if (value.NODE_ENV === "production" && !value.MONGODB_URI && !(value.VERCEL === "1" && value.VERCEL_ENV === "production")) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["MONGODB_URI"], message: "MONGODB_URI is required in production" });
   }
   const effectiveCorsOrigins = value.CORS_ORIGINS ?? (value.NODE_ENV === "production" ? "https://zuri-mebumip-openpayglobal-5300s-projects.vercel.app" : "http://localhost:5174");
