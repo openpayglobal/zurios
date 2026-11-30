@@ -67,7 +67,8 @@ export function createMetaOAuthStateService(
   options: Omit<MetaOAuthStateServiceOptions, "redirectUri"> = {},
 ): MetaOAuthStateService {
   if (!providerConfig.META_REDIRECT_URI) throw new Error("META_OAUTH_REDIRECT_URI_REQUIRED");
-  return new MetaOAuthStateService(db, { ...options, redirectUri: providerConfig.META_REDIRECT_URI });
+  if (!providerConfig.META_APP_SECRET) throw new Error("META_APP_SECRET_REQUIRED");
+  return new MetaOAuthStateService(db, { ...options, redirectUri: providerConfig.META_REDIRECT_URI, stateHashSecret: providerConfig.META_APP_SECRET });
 }
 
 export function createConfiguredMetaOAuthStateService(db: Db): MetaOAuthStateService {
