@@ -462,3 +462,6 @@ This entry supersedes earlier Phase 1 notes where customer onboarding and Meta O
 - MAC/MAD API-connected screen acceptance and tenant-isolation integration tests against deployed infrastructure.
 - Meta Business Portfolio, developer app, provider credentials, redirect-domain verification, App Review and Tech Provider approvals (deferred by owner).
 - Objectives A–E remain planned for Phases 2–6; advertising, WhatsApp, multi-business SaaS and third-party integrations are not complete. Production launch remains **Blocked**.
+
+
+- Vercel team-mode OIDC is enabled on both MeBuMIP API and Zuri OS API. The Zuri OS API Production deployment's Trusted Sources policy now allows only the MeBuMIP API project's Production token (matching the team audience, owner ID, project ID and Production environment), and only to the Zuri OS API Production target. The MeBuMIP API uses `getVercelOidcToken()` inside the active Function request context and sends the token through Vercel's trusted OIDC header. Fresh deployment/runtime acceptance remains pending the Vercel daily deployment quota reset.
