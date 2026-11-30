@@ -137,10 +137,11 @@ async function initializeDatabase(request: FastifyRequest): Promise<void> {
     );
   })();
 
+  const initialization = databaseInitialization;
   try {
-    await databaseInitialization;
+    await initialization;
   } finally {
-    databaseInitialization = undefined;
+    if (databaseInitialization === initialization) databaseInitialization = undefined;
   }
 }
 
