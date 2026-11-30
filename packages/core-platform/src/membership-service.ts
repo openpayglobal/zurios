@@ -3,7 +3,7 @@ import {z} from "zod";
 import {newId} from "./ids.js";
 import {coreCollections} from "./repositories.js";
 import type {MembershipDocument} from "./types.js";
-const schema=z.object({userId:z.string().min(1),organizationIds:z.array(z.string().min(1)).default([]),locationIds:z.array(z.string().min(1)).default([]),roleIds:z.array(z.string().min(1)).default([])});
+const schema=z.object({userId:z.string().min(1),organizationIds:z.array(z.string().min(1)).max(50).default([]),locationIds:z.array(z.string().min(1)).max(100).default([]),roleIds:z.array(z.string().min(1)).max(50).default([])});
 function assertUnique(values:string[],code:string){if(new Set(values).size!==values.length)throw new Error(code);}
 export async function createMembership(db:Db,tenantId:string,actorId:string,input:unknown,session?:ClientSession,options?:{allowInvitedUser?:boolean;forceInvited?:boolean;allowProvisioningTenant?:boolean}){
  const d=schema.parse(input),c=coreCollections(db);
