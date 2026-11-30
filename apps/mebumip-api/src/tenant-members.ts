@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { ObjectId, type Db } from "mongodb";
 import { z } from "zod";
 import { resolvePrincipal } from "./auth.js";
-import { appendAuditEvent, appendAuditEventInTransaction, hashToken, hasTenantPermission, TENANT_ROLES, type TenantRole } from "./security.js";
+import { appendAuditEventInTransaction, hashToken, hasTenantPermission, TENANT_ROLES, type TenantRole } from "./security.js";
 import { sendTenantInvitationEmail } from "./mail.js";
 
 const invitationSchema = z.object({
@@ -12,13 +12,6 @@ const invitationSchema = z.object({
 });
 const acceptSchema = z.object({ token: z.string().min(40).max(200) });
 const updateSchema = z.object({ role: z.enum(["tenant_admin", "publisher", "advertiser", "support_agent", "viewer"]), status: z.enum(["active", "suspended"]).optional() });
-
-async function audit(db: Db, actorUserId: string, requestId: string, action: string, tenantId: string, targetId: string) {
-  await appendAuditEvent(db, {
-    actorUserId, action, targetType: "tenant_membership", targetId, tenantId,
-    outcome: "success", correlationId: requestId,
-  });
-}
 
 export function registerTenantMemberRoutes(app: FastifyInstance, db: Db): void {
   app.get("/v1/tenants/:tenantId/members", async (request, reply) => {
@@ -218,12 +211,32 @@ export function registerTenantMemberRoutes(app: FastifyInstance, db: Db): void {
     }
     const parsed = updateSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST", details: parsed.error.flatten() });
-    const result = await db.collection("memberships").updateOne(
-      { tenantId, userId, role: { $ne: "tenant_owner" } },
-      { $set: { ...parsed.data, updatedAt: new Date() } },
-    );
-    if (!result.matchedCount) return reply.code(404).send({ error: "MEMBERSHIP_NOT_FOUND_OR_PROTECTED" });
-    await audit(db, resolved.principal.userId, request.id, "tenant.membership.updated", tenantId, userId);
+    const now = new Date();
+    const session = db.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const result = await db.collection("memberships").updateOne(
+          { tenantId, userId, role: { $ne: "tenant_owner" } },
+          { $set: { ...parsed.data, updatedAt: now } },
+          { session },
+        );
+        if (!result.matchedCount) throw new Error("MEMBERSHIP_NOT_FOUND_OR_PROTECTED");
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "tenant.membership.updated",
+          targetType: "tenant_membership",
+          targetId: userId,
+          tenantId,
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "MEMBERSHIP_NOT_FOUND_OR_PROTECTED") return reply.code(404).send({ error: error.message });
+      throw error;
+    } finally {
+      await session.endSession();
+    }
     return reply.send({ status: "updated" });
   });
 
@@ -237,12 +250,32 @@ export function registerTenantMemberRoutes(app: FastifyInstance, db: Db): void {
     if (!resolved.stepUpUntil || resolved.stepUpUntil.getTime() <= Date.now()) {
       return reply.code(403).send({ error: "STEP_UP_REQUIRED", action: "POST /v1/auth/step-up" });
     }
-    const result = await db.collection("tenantInvitations").updateOne(
-      { _id: new ObjectId(invitationId), tenantId, acceptedAt: { $exists: false }, revokedAt: { $exists: false } },
-      { $set: { revokedAt: new Date(), revokedBy: resolved.principal.userId } },
-    );
-    if (!result.matchedCount) return reply.code(404).send({ error: "PENDING_INVITATION_NOT_FOUND" });
-    await audit(db, resolved.principal.userId, request.id, "tenant.invitation.revoked", tenantId, invitationId);
+    const revokedAt = new Date();
+    const session = db.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const result = await db.collection("tenantInvitations").updateOne(
+          { _id: new ObjectId(invitationId), tenantId, acceptedAt: { $exists: false }, revokedAt: { $exists: false } },
+          { $set: { revokedAt, revokedBy: resolved.principal.userId } },
+          { session },
+        );
+        if (!result.matchedCount) throw new Error("PENDING_INVITATION_NOT_FOUND");
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "tenant.invitation.revoked",
+          targetType: "tenant_invitation",
+          targetId: invitationId,
+          tenantId,
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "PENDING_INVITATION_NOT_FOUND") return reply.code(404).send({ error: error.message });
+      throw error;
+    } finally {
+      await session.endSession();
+    }
     return reply.code(204).send();
   });
 
@@ -256,12 +289,32 @@ export function registerTenantMemberRoutes(app: FastifyInstance, db: Db): void {
     if (!resolved.stepUpUntil || resolved.stepUpUntil.getTime() <= Date.now()) {
       return reply.code(403).send({ error: "STEP_UP_REQUIRED", action: "POST /v1/auth/step-up" });
     }
-    const result = await db.collection("memberships").updateOne(
-      { tenantId, userId, role: { $ne: "tenant_owner" }, status: "active" },
-      { $set: { status: "removed", removedAt: new Date(), removedBy: resolved.principal.userId } },
-    );
-    if (!result.matchedCount) return reply.code(404).send({ error: "MEMBERSHIP_NOT_FOUND_OR_PROTECTED" });
-    await audit(db, resolved.principal.userId, request.id, "tenant.membership.removed", tenantId, userId);
+    const removedAt = new Date();
+    const session = db.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const result = await db.collection("memberships").updateOne(
+          { tenantId, userId, role: { $ne: "tenant_owner" }, status: "active" },
+          { $set: { status: "removed", removedAt, removedBy: resolved.principal.userId } },
+          { session },
+        );
+        if (!result.matchedCount) throw new Error("MEMBERSHIP_NOT_FOUND_OR_PROTECTED");
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "tenant.membership.removed",
+          targetType: "tenant_membership",
+          targetId: userId,
+          tenantId,
+          outcome: "success",
+          correlationId: request.id,
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "MEMBERSHIP_NOT_FOUND_OR_PROTECTED") return reply.code(404).send({ error: error.message });
+      throw error;
+    } finally {
+      await session.endSession();
+    }
     return reply.code(204).send();
   });
 }
