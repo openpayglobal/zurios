@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import {randomBytes,randomUUID} from "node:crypto";
 import {MongoClient} from "mongodb";
 import Fastify from "fastify";
-import {provisionTenant,setTenantStatus,createUser,createMembership,runCoreMigrations} from "@zuri/core-platform";
+import {provisionTenant,setTenantStatus,createUser,createMembership,runCoreMigrations,platformPermissionsForUser} from "@zuri/core-platform";
 import {issueInvitation,acceptInvitation,login,beginMfaEnrollment,confirmMfaEnrollment,verifyMfaLogin,disableMfa,refreshLogin,issuePasswordReset,resetPassword,logout,selectWorkspace,switchWorkspace} from "./auth-service.js";
 import {totpCode} from "./auth-crypto.js";
+import {verifySessionAccessToken} from "./session-token.js";
 import {authRoutes} from "./auth-routes.js";
 import {adminRoutes} from "./admin-routes.js";
 const uri=process.env.MONGODB_TEST_URI;
@@ -197,8 +198,21 @@ test("invitation acceptance and password login use active tenant membership", {s
   const verifiedPlatformLogin=await verifyMfaLogin(db,cfg,platformLogin.challengeToken,platformMfaConfirmation.recoveryCodes[0]!);
   if(!("workspaceSelectionRequired" in verifiedPlatformLogin)||!verifiedPlatformLogin.workspaceSelectionRequired)throw new Error("Expected workspace selection after MFA");
   const platformLoginSession=await selectWorkspace(db,cfg,verifiedPlatformLogin.selectionToken,"platform");
+  const verifiedPlatformAccess=await verifySessionAccessToken(platformLoginSession.accessToken,cfg).catch(error=>{
+    throw new Error(`Platform access token verification failed: ${error instanceof Error?error.message:"unknown"}`);
+  });
+  const platformSessionForAuth=await db.collection("sessions").findOne({
+    tenantId:"platform",sessionId:platformLoginSession.sessionId,userId:user.userId,membershipId:"platform",
+    revokedAt:{$exists:false},expiresAt:{$gt:new Date()},
+  });
+  const platformPermissionsForAuth=await platformPermissionsForUser(db,user.userId,new Date());
+  if(!platformSessionForAuth||!platformPermissionsForAuth.length||verifiedPlatformAccess.payload.sub!==user.userId||
+    verifiedPlatformAccess.payload.tenantId!=="platform"||verifiedPlatformAccess.payload.membershipId!=="platform"||
+    verifiedPlatformAccess.payload.sessionId!==platformLoginSession.sessionId){
+    throw new Error(`Platform auth preconditions failed: session=${Boolean(platformSessionForAuth)} permissions=${platformPermissionsForAuth.length} claims=${JSON.stringify(verifiedPlatformAccess.payload)}`);
+  }
   const platformMeBeforeStepUp=await app.inject({method:"GET",url:"/auth/me",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
-  assert.equal(platformMeBeforeStepUp.statusCode,200,platformMeBeforeStepUp.body);
+  if(platformMeBeforeStepUp.statusCode!==200)throw new Error(`Platform auth middleware rejected a verified session: ${platformMeBeforeStepUp.statusCode} ${platformMeBeforeStepUp.body}`);
   const platformStepUp=await app.inject({method:"POST",url:"/auth/mfa/step-up",headers:{authorization:"Bearer "+platformLoginSession.accessToken},payload:{password:newPassword,code:platformMfaConfirmation.recoveryCodes[1]!}});
   if(platformStepUp.statusCode!==200){
     const failedStepUp=await db.collection("audit_events").find({tenantId:"platform",action:"auth.mfa.step_up.failed"}).sort({occurredAt:-1}).limit(1).next();
