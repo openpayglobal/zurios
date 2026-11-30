@@ -115,4 +115,4 @@ A green build or deployment status is not runtime acceptance. No external resour
 6. Configure environment-scoped Preview API origins in MAC, immutable audit archive storage, backup/restore, browser E2E and operational acceptance.
 7. Obtain owner approval before any Production promotion, paid infrastructure change or live Meta provider action.
 
-**Original report created at `b4a413cd2031e5c388488df193a636b4d9b4f7ed`; this revision is `152043b9d3ac07ec86ff98f678889a63044ea252`. This is a rolling audit checkpoint, not a declaration that every planned Zuri OS product or every Production control is complete.**
+**Original report created at `b4a413cd2031e5c388488df193a636b4d9b4f7ed`; infrastructure and execution-order evidence last revised at `38f40f22ca00cc171f6542240753b956b53940a7`. This is a rolling audit checkpoint, not a declaration that every planned Zuri OS product or every Production control is complete.**
