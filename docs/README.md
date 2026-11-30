@@ -32,6 +32,8 @@ This directory is the authoritative entry point for ecosystem-wide specification
 ## Integrations and external standards
 
 - [Meta Platform Integration Readiness and Version Governance](./integrations/META-PLATFORM-INTEGRATION-READINESS.md) — Graph/Marketing API versioning, Tech Provider/App Review, Pages/Instagram, advertising, WhatsApp, webhooks and multi-business requirements.
+- [Meta Graph API Client Contract](./integrations/META-GRAPH-CLIENT-CONTRACT.md) — explicit API versioning, bearer-token safety, retries, pagination and provider transport acceptance.
+- [Meta Graph API Integration](./integrations/META-GRAPH-INTEGRATION.md) — OAuth, tenant-bound state, token vault, connection lifecycle, Page/Instagram asset discovery and outstanding provider gates.
 
 ## Security engineering standards
 
