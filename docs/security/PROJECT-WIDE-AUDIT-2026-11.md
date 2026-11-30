@@ -30,13 +30,16 @@ A green build or deployment status is not runtime acceptance. No external resour
 | MeBuMIP database readiness | MongoDB connection, replica-set validation and index initialization are lazy and retried after failure. Liveness stays independent; readiness reports 503 until the database is ready. | Included in passing source CI. |
 | Frontend runtime-origin isolation | Both frontends validate exact HTTPS API origins and require the current browser origin to be MAC-approved before applying a Production API origin. Runtime bootstrap requests have a five-second timeout. Local development stays on localhost; Preview builds require an explicit Preview API origin and fail closed rather than falling back to Production. | Source CI passed on `4e7ce48`. |
 | Public MAC runtime-config contract | Fixed a producer/consumer mismatch: the public runtime-config response now includes `allowedOrigins` alongside `apiOrigins`, while its projection explicitly excludes private settings. Added a regression test proving approved origins are returned and private values are not. | Source commit `b57aee7` passed both push and PR CI. |
+| Zod security remediation | Upgraded all three direct Zod consumers (`apps/api`, `apps/mebumip-api`, `packages/core-platform`) to Zod 4.6.7; upgraded `@vercel/oidc` to 5.0.0; migrated one-argument record schemas; preserved nested audit-export defaults; bounded caller-controlled membership, policy, feature-flag and break-glass arrays; added regression tests. | `pnpm audit --audit-level=high`, lint, typecheck and tests passed on source commit `11d3dd3`. |
+| Dependency reproducibility | Generated and committed root `pnpm-lock.yaml`; CI now resolves the workspace, immediately verifies with `--frozen-lockfile`, uploads the generated lockfile, and commits it on the working branch after validation. | Lockfile commit `194161b`; exact-commit workflow-dispatch run `46349299034` passed all 16 CI steps including frozen install, audit, lint, typecheck, tests and build. |
+| Supply-chain controls | Pinned CI actions and MongoDB test image by immutable commit/digest; added weekly Dependabot updates for GitHub Actions and all six workspace directories; added CodeQL JavaScript/TypeScript analysis using `security-extended`; added owner CODEOWNERS. | CodeQL run `46349170033` passed; CI exact-head verification passed. CODEOWNERS is not enforced until branch protection is enabled. |
 | CI coverage | Added workspace lint to CI and configured Turbo so dependent workspace packages build before lint. | `pnpm lint` now passes on the source commit. |
 
 ## 3. Audit coverage and current assessment
 
 | Domain | Current assessment |
 |---|---|
-| Monorepo and workspace boundaries | Five application/package workspaces are present: Zuri API, core platform, MeBuMIP API, MeBuMIP web and Zuri web. Build/typecheck/test coverage exists. Dependency installation is not yet reproducible because no pnpm lockfile is committed. |
+| Monorepo and workspace boundaries | Five application/package workspaces are present: Zuri API, core platform, MeBuMIP API, MeBuMIP web and Zuri web. Root `pnpm-lock.yaml` is committed; CI verifies both dependency resolution and a frozen install. |
 | Identity and sessions | Login, password hashing, session lifecycle, refresh rotation, MFA, recovery and workspace/membership flows have source and automated test coverage. Production credentials, live mail delivery and deployed acceptance remain outstanding. |
 | Tenant isolation | Membership-derived scope, role assignment, tenant-aware queries and cross-tenant integration tests are present. Production data and runtime acceptance remain outstanding. |
 | RBAC / ABAC | Equality-only ABAC evaluator is deny-overrides and default-deny; unsupported operators do not grant access. Tenant and platform permission checks are enforced server-side. Continue reviewing every route and new permission as the API surface grows. |
@@ -49,7 +52,17 @@ A green build or deployment status is not runtime acceptance. No external resour
 | Zuri OS web/API | Application shell, API, platform identity, session/workspace and administration foundation exist. Full business-product catalogue and MVP workflows are not complete merely because the platform foundation builds. |
 | MAC / MAD boundary | Backend route families distinguish privileged MAC controls from read-only MAD overview. The MeBuMIP UI currently presents these as sections in a shared frontend shell; separate deployable UI boundaries have not been demonstrated. |
 | OpenAPI / docs | Both OpenAPI contracts validate; route drift and MeBuMIP documentation mirror checks pass. Documentation is substantial but must continue to track actual implementation and production evidence. |
-| CI / release | CI now includes lint, typecheck, tests, build, MongoDB replica-set setup, OpenAPI validation, route-drift and docs checks. Browser-level end-to-end tests, frozen dependency resolution and enforced branch protection remain gaps. |
+| CI / release | CI includes lockfile verification, high/critical dependency audit, MongoDB replica-set setup, both OpenAPI validations, route-drift, docs mirrors, lint, typecheck, tests and build. CodeQL runs separately. Browser-level end-to-end tests and enforced branch protection remain gaps. |
+
+
+### MongoDB Atlas infrastructure snapshot — read-only audit
+
+- Atlas project `6afe0c7872e93f70bd89c214` contains one cluster, `Cluster0`, on the **FREE** tier, AWS `EU_WEST_3`, MongoDB `8.0.39`, state `IDLE`. This is not a Production-capable dedicated cluster.
+- The current database inventory is `zuri_demo`, `sample_mflix`, `admin` and `local`. Neither `zuri_os` nor `zuri_mebumip` exists in the verified inventory; application Production databases are therefore not established.
+- The synthetic `zuri_demo` database has 3 users, 3 memberships, 2 tenants, 0 sessions and 1 demo-seed run. Key indexes were present on users, sessions, memberships, idempotency records, audit events, outbox events and auth rate limits. No user records, password hashes or secret values were read.
+- Atlas reported 0 open project alerts at the time of this audit.
+- Network access currently includes `0.0.0.0/0` (access from anywhere) and `41.210.144.10/32`. Database users include an `atlasAdmin` principal, runtime read/write principals scoped to `zuri_os`, two Preview read/write principals also scoped to `zuri_os`, and a demo read/write principal scoped to `zuri_demo`.
+- **No network rule or database user was changed.** Removing `0.0.0.0/0` before confirming Vercel egress/private connectivity could disconnect every deployment. The two Preview users and broad admin principal require credential-owner inventory and planned rotation before revocation.
 
 ## 4. Open findings and release blockers
 
@@ -64,17 +77,15 @@ A green build or deployment status is not runtime acceptance. No external resour
 
 ### P1 — Engineering and governance gaps
 
-1. **pnpm lockfile bootstrap is in progress.** CI now generates and uploads the lockfile for review, then a branch-scoped job commits it and dispatches exact-head validation. The workflow uses frozen installs whenever the lockfile exists. This finding remains open until the generated lockfile commit and frozen-install run pass.
-2. **Feature branch protection is disabled.** GitHub reports the working branch as unprotected. Configure required review and required CI checks through repository administration.
-3. **Runtime acceptance evidence is missing.** Test `/health/live`, `/health/ready`, sign-in, MFA, invitation acceptance, workspace selection/switch, session revocation, audit verification and MAC runtime-secret refresh against the exact deployment.
-4. **No browser-level end-to-end suite is wired into CI.** Add deterministic browser tests for the highest-risk user journeys and authorization boundaries.
-5. **MAC/MAD UI separation requires an explicit acceptance decision.** Backend authorization separates privileged MAC from read-only MAD; the current frontend is a shared shell with distinct sections. If separate applications/deployments are required, implement and test that boundary.
-6. **Preview API origins are not yet first-class MAC configuration.** Preview frontends now fail closed unless an explicit Preview API origin is configured, preventing accidental calls into Production. To make MAC authoritative across Preview too, add environment-scoped `previewApiOrigins` to MAC's versioned schema, admin UI and public runtime response, then remove the Vercel Preview override.
-7. **Vercel-native environment synchronization is not implemented.** Current MAC delivery is a server-side runtime-config/secret-consumption pattern. It avoids redeployment for declared runtime-safe application settings, but does not write Vercel project environment variables. Do not describe the two mechanisms as equivalent.
-8. **Meta provider integration remains deferred.** No live Meta credentials, verified business portfolio, app review, webhooks or provider acceptance are established. Objectives A–E remain in the approved scope; their live provider work must not be marked complete.
-9. **External audit archive storage is not configured.** Select and test immutable storage, retention, legal hold, access controls and independent restore/verification.
-10. **Branch-level supply-chain/security controls need strengthening.** Add dependency update and code-scanning automation after the lockfile baseline is established; review action pinning and least-privilege workflow permissions.
-
+1. **Branch protection is disabled.** GitHub reports `main`, the PR base branch and the working branch as unprotected. A CODEOWNERS file now requests `@openpayglobal` review, but it is not enforceable until required-review and required-status-check rules are enabled by repository administration.
+2. **Runtime acceptance evidence is missing.** Test `/health/live`, `/health/ready`, sign-in, MFA, invitation acceptance, workspace selection/switch, session revocation, audit verification and MAC runtime-secret refresh against the exact deployment. Vercel runtime logs, firewall configuration and Security Review findings currently return 403 through the connected account.
+3. **No browser-level end-to-end suite is wired into CI.** Add deterministic browser tests for the highest-risk user journeys and authorization boundaries.
+4. **MAC/MAD UI separation requires an explicit acceptance decision.** Backend authorization separates privileged MAC from read-only MAD; the current frontend is a shared shell with distinct sections. If separate applications/deployments are required, implement and test that boundary.
+5. **Preview API origins are not yet first-class MAC configuration.** Preview frontends fail closed unless an explicit Preview API origin is configured, preventing accidental calls into Production. To make MAC authoritative across Preview too, add environment-scoped `previewApiOrigins` to MAC's versioned schema, admin UI and public runtime response, then remove the Preview-only Vercel override.
+6. **Vercel-native environment synchronization is not implemented.** Current MAC delivery is a server-side runtime-config/secret-consumption pattern. It avoids redeployment for declared runtime-safe application settings, but does not write Vercel project environment variables. Do not describe the two mechanisms as equivalent.
+7. **Meta provider integration remains deferred.** No live Meta credentials, verified business portfolio, app review, webhooks or provider acceptance are established. Objectives A–E remain in the approved scope; their live provider work must not be marked complete.
+8. **External audit archive storage is not configured.** Select and test immutable storage, retention, legal hold, access controls and independent restore/verification.
+9. **Security findings visibility is incomplete.** Dependabot and CodeQL automation are configured, but GitHub code-scanning alert details and Vercel Security Review findings could not be retrieved through the current connected access. Review the alerts in the owner account and remediate any findings; a successful CodeQL workflow is not proof of zero alerts.
 ### P2 — Operational completeness
 
 - Verify production CORS origins and custom domains.
@@ -85,17 +96,14 @@ A green build or deployment status is not runtime acceptance. No external resour
 - Verify demo seeding remains restricted to the synthetic `zuri_demo` database and is disabled outside approved preview use.
 - Reconcile UI status labels with actual server evidence so planned or blocked modules are never presented as operational.
 
-## 5. Deployment evidence at this checkpoint
+## 5. CI, security and deployment evidence at this checkpoint
 
-- Source commit `66c75d9385cd30200bcb83f74fa09df26d553d1d`: GitHub CI passed lint, typecheck, tests and build, including the MeBuMIP serverless adapter and lazy MongoDB readiness.
-- Documentation/deployment checkpoint `d30c414c2d3a6480ac41dc237374dcf05e671ed2`: both push and PR CI passed; all four Vercel project checks (Zuri web, Zuri API, MeBuMIP web and MeBuMIP API) reported success.
-- Frontend environment-isolation source commit `4e7ce48bcc01cce65198fb9ca49c67c5bf5bff78`: exact-head push CI run `46346482907` passed all 14 validation steps, including lint, typecheck, tests and build.
-- Latest full source integration fix: commit `b57aee714837992e1d56a78a35f5a3ec8c60541f`. It fixes the public MAC runtime-config response to include the approved browser-origin allowlist required by both frontends. Exact-head push CI run `46347234066` and PR CI run `46347228896` both passed all 14 validation steps.
-- CI lockfile bootstrap is now implemented in `.github/workflows/ci.yml`: it captures the generated pnpm lockfile, commits it only on the named working branch after validation, and dispatches a frozen-install verification run. The first run is pending.
-- Latest branch head at this audit update: `d96956df8b57af816dc4689fce74088e987a0bfd`; push and PR CI are running.
-- Vercel checks on the latest branch head continue to report `build-rate-limit` for all four projects. The last four-project deployment success remains the earlier `d30c414c...` checkpoint; no newer deployment is claimed.
-- Vercel runtime log access for `zuri-mebumip-api` returned 403 Forbidden. No runtime health or authenticated request was confirmed through that channel.
-- PR #18 remains a draft, open and unmerged. No Production release is claimed.
+- Source integration commit `11d3dd3d203669e0350be41b50f3540c350a3ad3`: push CI run `46349169972` and PR CI run `46349175285` passed the dependency audit, OpenAPI validation, route drift, docs mirror, lint, typecheck, tests and build. CodeQL run `46349170033` passed.
+- Lockfile commit `194161b9bcb8bdf5327d7af2136cc769153e6b62` is on the PR branch. Exact-commit workflow-dispatch run `46349299034` passed all 16 CI steps, including a frozen install, high/critical dependency audit, lint, typecheck, tests and build.
+- Latest PR head at this audit update is `9bb0790558af7c385161426fec353eac06769fd1`, which adds the owner CODEOWNERS file. Its push CI and CodeQL runs are still running; the immediately preceding exact code/lockfile checkpoint is green.
+- Vercel checks on the latest PR head report `build-rate-limit` for all four projects. The last four-project deployment success remains the earlier `d30c414c2d3a6480ac41dc237374dcf05e671ed2` checkpoint; no newer deployment is claimed.
+- Vercel runtime logs, project environment inventory, firewall configuration and Security Review findings returned 403 Forbidden. No runtime health, authenticated journey or live secret delivery is accepted.
+- PR #18 remains open, draft and unmerged. No Production release is claimed.
 
 ## 6. Next execution order
 
