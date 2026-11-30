@@ -3,6 +3,7 @@ import type { Db } from "mongodb";
 import { z } from "zod";
 import { resolvePrincipal } from "./auth.js";
 import { appendAuditEventInTransaction, hasTenantPermission } from "./security.js";
+import { getMetaIntegrationReadiness } from "./meta-provider.js";
 
 const tenantQuery = z.object({ tenantId: z.string().min(1).max(128) });
 const businessProfileSchema = z.object({
@@ -38,6 +39,7 @@ export function registerCustomerWorkflowRoutes(app: FastifyInstance, db: Db): vo
     ]);
     const completeProfile = Boolean(profile && profile.legalName && profile.displayName && profile.industry && profile.countryCode && profile.timezone && profile.contactEmail);
     const connectedMeta = connections.filter((item) => item.status === "connected").length;
+    const metaReadiness = getMetaIntegrationReadiness();
     const safeConnections = connections.map((item) => ({
       id: String(item.connectionId ?? item._id),
       provider: String(item.provider ?? "meta"),
@@ -61,8 +63,12 @@ export function registerCustomerWorkflowRoutes(app: FastifyInstance, db: Db): vo
         { id: "integrations", label: "Connect external software", status: "planned", phase: 6, objective: "E" },
       ],
       providerReadiness: {
-        metaOAuth: "not_configured",
-        message: "Meta OAuth is not activated. Configure the Meta app and provider-issued credentials through MAC after the owner's Meta prerequisites are completed.",
+        metaOAuth: metaReadiness.oauthConfigured && metaReadiness.tokenVaultConfigured ? "ready" : "not_configured",
+        graphApiVersion: metaReadiness.graphApiVersion,
+        businessLoginConfigured: metaReadiness.businessLoginConfigured,
+        message: metaReadiness.oauthConfigured && metaReadiness.tokenVaultConfigured
+          ? "Meta OAuth and the dedicated tenant token vault are configured. Complete a fresh MFA step-up to connect this business workspace."
+          : "Meta OAuth is not activated. Configure the verified Meta app, callback URI and dedicated token keyring through MAC after the owner's Meta prerequisites are completed.",
       },
       memberCount: members,
       generatedAt: new Date().toISOString(),
@@ -103,16 +109,5 @@ export function registerCustomerWorkflowRoutes(app: FastifyInstance, db: Db): vo
     return reply.send({ status: "saved", tenantId, updatedAt: now.toISOString() });
   });
 
-  app.post("/v1/workspace/onboarding/meta/connect", async (request, reply) => {
-    const resolved = await resolvePrincipal(db, request);
-    if (!resolved) return reply.code(401).send({ error: "UNAUTHORIZED" });
-    const parsed = tenantQuery.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST" });
-    if (!hasTenantPermission(resolved.principal, parsed.data.tenantId, "meta:connections:write")) return forbidden(reply);
-    return reply.code(503).send({
-      error: "META_OAUTH_NOT_CONFIGURED",
-      status: "blocked",
-      message: "The Meta OAuth adapter is not activated. MAC must first hold verified Meta app configuration and provider-issued credentials; no fake connection will be created.",
-    });
-  });
+
 }
