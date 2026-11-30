@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { getMeBuMIPApiBase } from "./runtime-api";
 
 type Membership = { tenantId: string; role: string; status: string };
-type MetaConnection = { id: string; provider: string; status: string; expiresAt?: string | null; scopes: string[] };
+type MetaConnection = { id: string; provider: string; providerUserName?: string | null; status: string; expiresAt?: string | null; scopes: string[] };
 type MetaAsset = { providerAssetId: string; name: string; tasks: string[]; status: string; instagramBusinessAccount?: { id: string; username?: string } };
 type Onboarding = {
   tenantId: string;
@@ -210,7 +210,7 @@ export function CustomerWorkspace() {
         <label>Authenticator code for Meta actions<input inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={metaStepUpCode} onChange={(event) => setMetaStepUpCode(event.target.value)} /></label>
         <button type="button" disabled={busy || !tenantId || data?.providerReadiness.metaOAuth !== "ready" || metaStepUpCode.length !== 6} onClick={() => void connectMeta()}>Verify MFA and connect Meta</button>
         {(data?.connections ?? []).filter((connection) => connection.status === "connected").map((connection) => <div className="phase-row" key={connection.id}>
-          <div className="phase-copy"><strong>Meta business connection</strong><small>{connection.scopes.join(", ") || "Permissions not returned"}</small></div>
+          <div className="phase-copy"><strong>{connection.providerUserName ?? "Meta business connection"}</strong><small>{connection.scopes.join(", ") || "Permissions not returned"}</small></div>
           <span className="status complete">connected</span>
           <button type="button" disabled={busy || metaStepUpCode.length !== 6} onClick={() => void discoverMetaAssets(connection.id)>Discover assets</button>
           <button type="button" disabled={busy || metaStepUpCode.length !== 6} onClick={() => void disconnectMeta(connection.id)}>Disconnect</button>
