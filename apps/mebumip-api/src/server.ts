@@ -103,7 +103,7 @@ app.addHook("preHandler", async (request) => {
 app.get("/health/live", async () => ({
   status: "ok",
   service: "zuri-mebumip-api",
-  environment: config.NODE_ENV,
+  environment: process.env.VERCEL_ENV ?? config.NODE_ENV,
 }));
 
 app.get("/health/ready", async (_request, reply) => {
