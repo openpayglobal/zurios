@@ -6,7 +6,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { getVercelOidcToken } from "@vercel/oidc";
 
 const TEAM_SLUG = "openpayglobal-5300s-projects";
-const TEAM_ID = "team_Gn7gvUwfzUbCZpxOIRrYK5gD";
+const TEAM_ID = "team_Gn7gvUwfzUbCZpxOIRrYK5g";
 const MAC_API_PROJECT_ID = "prj_vkIcPCsN1TW3WOturczl3FcWEJkq";
 const ISSUER = `https://oidc.vercel.com/${TEAM_SLUG}`;
 const AUDIENCE = `https://vercel.com/${TEAM_SLUG}`;
