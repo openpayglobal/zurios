@@ -196,6 +196,9 @@ test("invitation acceptance and password login use active tenant membership", {s
   const platformMe=await app.inject({method:"GET",url:"/auth/me",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
   assert.equal(platformMe.statusCode,200);
   assert.equal(platformMe.json().principal.tenantId,"platform");
+  assert.equal(platformMe.json().principal.userId,user.userId);
+  assert.ok(await db.collection("tenants").findOne({tenantId:tenant.tenantId,status:"active"}));
+  assert.ok(await db.collection("memberships").findOne({tenantId:tenant.tenantId,userId:user.userId,status:"active"}));
   const macQueue=await app.inject({method:"GET",url:"/platform/admin/access-requests?status=pending",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
   assert.equal(macQueue.statusCode,200);
   const queuedAccessRequest=macQueue.json().data.find((item:any)=>item.emailNormalized==="prospective@example.test");
