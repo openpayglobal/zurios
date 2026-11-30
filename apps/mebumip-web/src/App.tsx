@@ -56,6 +56,7 @@ function App() {
   const [mobileNav, setMobileNav] = useState(false);
   const [query, setQuery] = useState("");
   const selected = nav.find((item) => item.id === section)!;
+  const snapshotDate = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric" }).format(new Date());
   const filtered = objectives.filter((item) => (item.id + item.title + item.description).toLowerCase().includes(query.toLowerCase()));
 
   return (
@@ -77,20 +78,20 @@ function App() {
             })}
           </div>
         ))}
-        <div className="sidebar-foot"><div className="secure-dot"/><span>API-connected · Development</span></div>
+        <div className="sidebar-foot"><div className="secure-dot"/><span>API health · verify live status</span></div>
       </aside>
 
       <main className="main">
         <header className="topbar">
           <button className="icon-btn menu-btn" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Command size={19}/></button>
           <div className="crumb">ZURI MeBuMIP <span>/</span> {selected.label}</div>
-          <div className="top-actions"><span className="env"><i/> DEVELOPMENT</span><button className="icon-btn" aria-label="Notifications"><Bell size={18}/></button><div className="avatar">BI</div></div>
+          <div className="top-actions"><span className="env"><i/> PLATFORM</span><button className="icon-btn" aria-label="Notifications"><Bell size={18}/></button><div className="avatar">BI</div></div>
         </header>
 
         <div className="content">
           <div className="welcome">
             <div><div className="eyebrow">MASTER ADMINISTRATION · {section === "dashboard" || section === "objectives" ? "MAD" : "MAC"}</div><h1>{section === "dashboard" ? "Master Admin Dashboard" : selected.label}</h1><p>{section === "dashboard" ? "Operational visibility across the Zuri MeBuMIP platform." : section === "objectives" ? "Track all five approved objectives through their planned delivery phases." : "Master control plane for the Zuri MeBuMIP platform."}</p></div>
-            <div className="date-pill"><Activity size={15}/> Programme status · 19 Nov 2026</div>
+            <div className="date-pill"><Activity size={15}/> Platform snapshot · {snapshotDate}</div>
           </div>
 
           <AuthPanel />
@@ -118,7 +119,7 @@ function App() {
           {section === "security" && <AdminData resource="audit" />}
           
 
-          <footer><span>© 2026 Blockchain Innovations LTD</span><span>Zuri MeBuMIP · Development foundation · Not connected to Meta</span></footer>
+          <footer><span>© 2026 Blockchain Innovations LTD</span><span>Zuri MeBuMIP · Platform foundation · Meta provider not connected</span></footer>
         </div>
       </main>
     </div>
