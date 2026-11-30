@@ -33,6 +33,7 @@ let mongo: MongoClient | undefined;
 let database: Db | undefined;
 let activeMongoUri: string | undefined;
 let databaseReady = false;
+let macSecretAccessEnabled = false;
 let databaseInitialization: Promise<void> | undefined;
 let allowedOriginsCache = [...corsOrigins];
 let allowedOriginsCacheAt = 0;
@@ -56,6 +57,7 @@ async function closeDatabase(): Promise<void> {
   database = undefined;
   activeMongoUri = undefined;
   databaseReady = false;
+  macSecretAccessEnabled = false;
   config.MONGODB_URI = undefined;
   delete process.env.MONGODB_URI;
   if (current) await current.close();
@@ -82,21 +84,23 @@ async function initializeDatabase(request: FastifyRequest): Promise<void> {
         allowedOriginsCacheAt = Date.now();
         if (runtime.secretAccess === "enabled") {
           // A validated full snapshot clears credentials revoked in MAC.
+          macSecretAccessEnabled = true;
           applyMacRuntimeSecrets(runtime.secrets);
-        } else if (process.env.VERCEL_ENV === "production") {
-          applyMacRuntimeSecrets({});
+        } else {
+          const wasEnabled = macSecretAccessEnabled;
+          macSecretAccessEnabled = false;
+          if (wasEnabled || process.env.VERCEL_ENV === "production") applyMacRuntimeSecrets({});
         }
     }
 
     let databaseUri = config.MONGODB_URI;
-    if (process.env.VERCEL_ENV === "production") {
-      if (!runtime || runtime.secretAccess !== "enabled") {
-        throw new Error("MAC_SECRET_DELIVERY_BLOCKED");
-      }
-      // MAC is authoritative for the downstream Production database URI.
+    if (runtime?.secretAccess === "enabled") {
+      // An authorized Production project receives its database URI only from MAC.
       databaseUri = resolveMacDatabaseUri(runtime);
       config.MONGODB_URI = databaseUri;
       process.env.MONGODB_URI = databaseUri;
+    } else if (process.env.VERCEL_ENV === "production") {
+      throw new Error("MAC_SECRET_DELIVERY_BLOCKED");
     }
     if (!databaseUri) throw new Error("MONGODB_NOT_CONFIGURED");
 
@@ -180,7 +184,8 @@ app.addHook("onRequest", async (request, reply) => {
       { code: error instanceof Error ? error.name : "UNKNOWN" },
       "MAC database bootstrap or MongoDB readiness failed",
     );
-    if (process.env.VERCEL_ENV === "production") {
+    if (process.env.VERCEL_ENV === "production" || macSecretAccessEnabled) {
+      macSecretAccessEnabled = false;
       applyMacRuntimeSecrets({});
       await closeDatabase().catch((closeError) => {
         request.log.error({ err: closeError }, "Failed to close revoked Production database connection");
@@ -204,7 +209,7 @@ app.get("/health/ready", async (_request, reply) => {
   if (!databaseReady) {
     return reply.code(503).send({ status: "not_ready", reason: "database_unavailable" });
   }
-  if (process.env.VERCEL_ENV === "production") {
+  if (process.env.VERCEL_ENV === "production" || macSecretAccessEnabled) {
     const missingRuntimeSecrets = [
       !(config.RESEND_API_KEY && config.MAIL_FROM) ? "mail_delivery" : null,
       !(config.MFA_ENCRYPTION_KEY || config.MFA_ENCRYPTION_KEYRING) ? "mfa_encryption" : null,
