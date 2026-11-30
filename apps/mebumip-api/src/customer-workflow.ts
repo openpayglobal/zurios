@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Db } from "mongodb";
 import { z } from "zod";
 import { resolvePrincipal } from "./auth.js";
@@ -15,7 +15,7 @@ const businessProfileSchema = z.object({
   contactEmail: z.string().email().max(254),
 }).strict();
 
-function forbidden(reply: any) {
+function forbidden(reply: FastifyReply) {
   return reply.code(403).send({ error: "WORKSPACE_ACCESS_DENIED" });
 }
 
