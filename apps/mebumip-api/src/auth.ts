@@ -552,7 +552,6 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     const now = new Date();
     const passwordHash = await hashPassword(parsed.data.newPassword);
     const session = db.client.startSession();
-    let resetUserId = "";
     try {
       await session.withTransaction(async () => {
         const recovery = await db.collection("passwordRecoveries").findOne({
@@ -587,7 +586,6 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
           { $set: { revokedAt: now, revokeReason: "password_recovered" }, $unset: { stepUpUntil: "" } },
           { session },
         );
-        resetUserId = userId;
         await appendAuditEventInTransaction(db, {
           actorUserId: userId,
           action: "auth.password.recovered",
