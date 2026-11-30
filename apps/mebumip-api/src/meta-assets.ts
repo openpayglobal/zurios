@@ -1,5 +1,5 @@
 import type { Db, Document } from "mongodb";
-import { withAuditTransaction } from "./security.js";
+import { withAuditTransaction } from "./audit-service.js";
 import { getMetaAccessToken } from "./meta-connections.js";
 import type { MetaTokenVault } from "./meta-token-vault.js";
 import type { MetaGraphClient } from "./meta-graph-client.js";
