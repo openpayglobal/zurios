@@ -377,3 +377,13 @@ Verified the exact branch-scoped `VITE_DEMO_PASSWORD` against the three stored A
 - Added CI workspace lint and corrected Turbo dependency ordering so `@zuri/core-platform` builds before API lint. Lint, typecheck, tests and build passed on source commit `66c75d9385cd30200bcb83f74fa09df26d553d1d`; documentation follow-up commit `d30c414c2d3a6480ac41dc237374dcf05e671ed2` also passed both CI runs.
 - All four Vercel deployment checks reported success on `d30c414c...`; this is not proof of runtime readiness. Vercel runtime-log access returned 403 Forbidden.
 - Full cross-project findings and remaining release gates are tracked in [Project-wide implementation audit](../security/PROJECT-WIDE-AUDIT-2026-11.md).
+
+
+### Frontend runtime-origin isolation — 29 November 2026
+
+- Zuri OS and MeBuMIP frontends now accept MAC API origins only as exact HTTPS origins and only when the current frontend origin is on MAC's approved-origin list. Public MAC runtime bootstrap requests are bounded by five seconds.
+- Local development stays on localhost. Production uses the MAC-approved Production API origin. Preview builds no longer fall back to the Production API: Zuri OS requires its Preview `VITE_API_BASE_URL`, and MeBuMIP requires `VITE_MEBUMIP_API_BASE`; absent configuration fails closed.
+- Vite exposes only the Vercel deployment environment through a scoped `VITE_VERCEL_ENV` define, not the full Vercel system environment.
+- Source commit `4e7ce48bcc01cce65198fb9ca49c67c5bf5bff78` passed lint, typecheck, tests and build. Subsequent documentation follow-ups are still undergoing CI.
+- Preview API origins are not yet stored as first-class environment-scoped MAC settings; a future MAC schema/admin UI extension is required to remove the Preview-only Vercel override.
+- Full findings remain in `docs/security/PROJECT-WIDE-AUDIT-2026-11.md`.
