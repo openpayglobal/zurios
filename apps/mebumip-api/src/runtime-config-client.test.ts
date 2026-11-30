@@ -21,6 +21,7 @@ test("MAC runtime config requests disable caching and reject redirects", () => {
   assert.equal(request.method, "GET");
   assert.equal(request.cache, "no-store");
   assert.equal(request.redirect, "error");
+  assert.ok(request.signal instanceof AbortSignal);
 });
 
 test("MAC runtime config destination is pinned to the approved HTTPS control-plane endpoint", () => {
