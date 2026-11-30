@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { ObjectId, type Db } from "mongodb";
 import { z } from "zod";
 import { resolvePrincipal } from "./auth.js";
-import { appendAuditEvent, hashToken, hasTenantPermission, TENANT_ROLES, type TenantRole } from "./security.js";
+import { appendAuditEvent, appendAuditEventInTransaction, hashToken, hasTenantPermission, TENANT_ROLES, type TenantRole } from "./security.js";
 import { sendTenantInvitationEmail } from "./mail.js";
 
 const invitationSchema = z.object({
@@ -90,26 +90,78 @@ export function registerTenantMemberRoutes(app: FastifyInstance, db: Db): void {
     if (!resolved) return reply.code(401).send({ error: "UNAUTHORIZED" });
     const parsed = acceptSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST" });
-    const invitation = await db.collection("tenantInvitations").findOne({
-      tokenHash: hashToken(parsed.data.token), acceptedAt: { $exists: false },
-      revokedAt: { $exists: false }, expiresAt: { $gt: new Date() },
-    });
-    if (!invitation) return reply.code(404).send({ error: "INVITATION_INVALID_OR_EXPIRED" });
-    const user = await db.collection("users").findOne({ _id: new ObjectId(resolved.principal.userId), status: "active" });
-    if (!user || user.normalizedEmail !== invitation.email) return reply.code(403).send({ error: "INVITATION_EMAIL_MISMATCH" });
-    if (!TENANT_ROLES.includes(invitation.role as TenantRole) || invitation.role === "tenant_owner") return reply.code(400).send({ error: "INVITATION_ROLE_INVALID" });
-    await db.collection("memberships").updateOne(
-      { tenantId: invitation.tenantId, userId: resolved.principal.userId },
-      { $set: { role: invitation.role, status: "active", updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } },
-      { upsert: true },
-    );
-    const accepted = await db.collection("tenantInvitations").updateOne(
-      { _id: invitation._id, acceptedAt: { $exists: false }, revokedAt: { $exists: false } },
-      { $set: { acceptedAt: new Date(), acceptedBy: resolved.principal.userId } },
-    );
-    if (accepted.modifiedCount !== 1) return reply.code(409).send({ error: "INVITATION_ALREADY_USED" });
-    await audit(db, resolved.principal.userId, request.id, "tenant.invitation.accepted", invitation.tenantId, resolved.principal.userId);
-    return reply.send({ status: "accepted", tenantId: invitation.tenantId, role: invitation.role });
+
+    const now = new Date();
+    const session = db.client.startSession();
+    let acceptedTenantId = "";
+    let acceptedRole: TenantRole | undefined;
+    try {
+      await session.withTransaction(async () => {
+        const invitation = await db.collection("tenantInvitations").findOne({
+          tokenHash: hashToken(parsed.data.token),
+          acceptedAt: { $exists: false },
+          revokedAt: { $exists: false },
+          expiresAt: { $gt: now },
+        }, { session });
+        if (!invitation) throw new Error("INVITATION_INVALID_OR_EXPIRED");
+        if (!ObjectId.isValid(String(invitation.tenantId))) throw new Error("TENANT_NOT_ACTIVE");
+        const tenant = await db.collection("tenants").findOne({
+          _id: new ObjectId(String(invitation.tenantId)),
+          status: "active",
+        }, { session });
+        if (!tenant) throw new Error("TENANT_NOT_ACTIVE");
+
+        const user = await db.collection("users").findOne({
+          _id: new ObjectId(resolved.principal.userId),
+          status: "active",
+        }, { session });
+        if (!user || user.normalizedEmail !== invitation.email) throw new Error("INVITATION_EMAIL_MISMATCH");
+        if (!TENANT_ROLES.includes(invitation.role as TenantRole) || invitation.role === "tenant_owner") {
+          throw new Error("INVITATION_ROLE_INVALID");
+        }
+
+        const membership = await db.collection("memberships").updateOne(
+          { tenantId: String(invitation.tenantId), userId: resolved.principal.userId },
+          { $set: { role: invitation.role, status: "active", updatedAt: now }, $setOnInsert: { createdAt: now } },
+          { upsert: true, session },
+        );
+        const consumed = await db.collection("tenantInvitations").updateOne(
+          {
+            _id: invitation._id,
+            acceptedAt: { $exists: false },
+            revokedAt: { $exists: false },
+            expiresAt: { $gt: now },
+          },
+          { $set: { acceptedAt: now, acceptedBy: resolved.principal.userId } },
+          { session },
+        );
+        if (consumed.modifiedCount !== 1) throw new Error("INVITATION_ALREADY_USED");
+
+        acceptedTenantId = String(invitation.tenantId);
+        acceptedRole = invitation.role as TenantRole;
+        await appendAuditEventInTransaction(db, {
+          actorUserId: resolved.principal.userId,
+          action: "tenant.invitation.accepted",
+          targetType: "tenant_membership",
+          targetId: resolved.principal.userId,
+          tenantId: acceptedTenantId,
+          outcome: "success",
+          correlationId: request.id,
+          metadata: { role: acceptedRole, membershipUpserted: membership.upsertedCount === 1 },
+        }, session);
+      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" });
+    } catch (error) {
+      if (error instanceof Error && error.message === "INVITATION_INVALID_OR_EXPIRED") return reply.code(404).send({ error: error.message });
+      if (error instanceof Error && error.message === "INVITATION_EMAIL_MISMATCH") return reply.code(403).send({ error: error.message });
+      if (error instanceof Error && error.message === "INVITATION_ROLE_INVALID") return reply.code(400).send({ error: error.message });
+      if (error instanceof Error && error.message === "TENANT_NOT_ACTIVE") return reply.code(409).send({ error: error.message });
+      if (error instanceof Error && error.message === "INVITATION_ALREADY_USED") return reply.code(409).send({ error: error.message });
+      request.log.error({ err: error, correlationId: request.id }, "Tenant invitation acceptance failed");
+      return reply.code(500).send({ error: "INVITATION_ACCEPTANCE_FAILED" });
+    } finally {
+      await session.endSession();
+    }
+    return reply.send({ status: "accepted", tenantId: acceptedTenantId, role: acceptedRole });
   });
 
   app.patch("/v1/tenants/:tenantId/members/:userId", async (request, reply) => {
