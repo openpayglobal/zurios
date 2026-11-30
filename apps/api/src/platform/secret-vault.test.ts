@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { MAC_SECRET_IDS_BY_SERVICE, openSecretWithDataKey, sealSecretWithDataKey } from "./secret-vault.js";
+import { assertMacSecretKmsKeyArn, MAC_SECRET_IDS_BY_SERVICE, openSecretWithDataKey, sealSecretWithDataKey } from "./secret-vault.js";
 
 test("MAC secret envelope encrypts and decrypts with AES-256-GCM and context binding", () => {
   const key = randomBytes(32);
@@ -36,4 +36,13 @@ test("MAC workload secret delivery uses explicit least-privilege secret ID allow
   ]);
   assert.equal(MAC_SECRET_IDS_BY_SERVICE["zurios-api"].includes("resend-api-key" as never), false);
   assert.equal(MAC_SECRET_IDS_BY_SERVICE["zuri-mebumip-api"].includes("zuri-os-jwt-secret" as never), false);
+});
+
+
+test("MAC secret envelope cannot select a KMS key outside the configured key", () => {
+  const keyArn = "arn:aws:kms:eu-west-1:123456789012:key/example";
+  const envelope = sealSecretWithDataKey("secret-value", randomBytes(32), randomBytes(96), keyArn, { secretId: "resend-api-key", version: 1 });
+  assert.doesNotThrow(() => assertMacSecretKmsKeyArn(envelope, keyArn));
+  assert.throws(() => assertMacSecretKmsKeyArn({ ...envelope, kmsKeyArn: "arn:aws:kms:eu-west-1:123456789012:key/attacker" }, keyArn), /KMS_KEY_MISMATCH/);
+  assert.throws(() => assertMacSecretKmsKeyArn(envelope, undefined), /KMS_KEY_MISMATCH/);
 });
