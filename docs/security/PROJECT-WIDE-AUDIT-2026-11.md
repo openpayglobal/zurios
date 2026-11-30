@@ -204,3 +204,12 @@ Repository tree: 237 tracked files at this checkpoint. Focused review included:
 7. Complete Meta prerequisites (portfolio, app credentials, App Review, webhooks) before claiming any of objectives A–E operational.
 
 **This follow-up is a read-only infrastructure snapshot plus source/test remediation record. No Production data was modified, no Atlas network policy was changed, no Vercel environment secrets were read or altered, and no deployment was promoted.**
+
+
+## 30 November 2026 — final regression corrections for this pass
+
+- Found and fixed a real MeBuMIP MFA recovery-code defect: the MongoDB aggregation `$filter` referenced the variable as `$recoveryHash` instead of `$$recoveryHash`. This caused a valid recovery code to remain in the array and the route to report `MFA_CODE_INVALID`. The update now removes the matched hash and the integration test exercises one-time use/replay denial.
+- The Zuri OS platform-admin integration test now respects the TOTP anti-replay invariant: enrollment consumes its TOTP step, login uses a fresh step, and privileged step-up uses a one-time recovery code. It no longer reuses an already-consumed TOTP value.
+- MongoDB aggregation-expression review across the 26 non-test MeBuMIP API source files and 48 non-test Zuri OS API/core-platform source files found no other `$filter`, `$map` or `$reduce` expression sites.
+- CI now installs strictly from the committed lockfile with `pnpm install --frozen-lockfile`; the previous automatic lockfile-write job and its `contents:write`/`actions:write` permissions were removed. CI and CodeQL now cancel superseded branch runs to reduce duplicate push/PR analysis.
+- Exact-head validation for the latest workflow and MFA corrections is still running. The preceding run confirmed the MeBuMIP recovery-code regression was corrected, but the Zuri OS platform MFA anti-replay fixture still needed the final adjustment above. Do not treat the candidate as green until the latest run completes.
