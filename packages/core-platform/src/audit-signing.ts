@@ -4,6 +4,8 @@ import type { AuditEventDocument } from "./types.js";
 
 export const AUDIT_EVENT_KMS_ISSUER_ID = "55210f93-c052-45a5-aeb8-e083ed0d5dce";
 
+const publicKeyCache = new Map<string, { fingerprint: string; jwk: AuditPublicJwk }>();
+
 export type AuditPublicJwk = {
   kty: "RSA";
   n: string;
@@ -43,6 +45,8 @@ export function auditEventSigningPayload(event: unknown): string {
 }
 
 async function publicJwkForKey(keyId: string, expectedFingerprint: string): Promise<AuditPublicJwk> {
+  const cached = publicKeyCache.get(keyId);
+  if (cached?.fingerprint === expectedFingerprint) return cached.jwk;
   const response = await fetch(
     `https://kms.vercel.com/${AUDIT_EVENT_KMS_ISSUER_ID}/jwks.json`,
     { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000) },
@@ -65,6 +69,7 @@ async function publicJwkForKey(keyId: string, expectedFingerprint: string): Prom
   const publicKey = createPublicKey({ key: publicKeyJwk as never, format: "jwk" });
   const fingerprint = `SHA256:${createHash("sha256").update(publicKey.export({ type: "spki", format: "der" })).digest("base64")}`;
   if (fingerprint !== expectedFingerprint) throw new Error("AUDIT_KMS_FINGERPRINT_MISMATCH");
+  publicKeyCache.set(keyId, { fingerprint, jwk: publicKeyJwk });
   return publicKeyJwk;
 }
 
