@@ -29,6 +29,7 @@ const app = Fastify({
   },
 });
 
+const deploymentMongoUri = config.MONGODB_URI;
 let mongo: MongoClient | undefined;
 let database: Db | undefined;
 let activeMongoUri: string | undefined;
@@ -58,8 +59,9 @@ async function closeDatabase(): Promise<void> {
   activeMongoUri = undefined;
   databaseReady = false;
   macSecretAccessEnabled = false;
-  config.MONGODB_URI = undefined;
-  delete process.env.MONGODB_URI;
+  config.MONGODB_URI = deploymentMongoUri;
+  if (deploymentMongoUri) process.env.MONGODB_URI = deploymentMongoUri;
+  else delete process.env.MONGODB_URI;
   if (current) await current.close();
 }
 
@@ -72,12 +74,20 @@ async function initializeDatabase(request: FastifyRequest): Promise<void> {
       process.env.VERCEL_ENV === "production" ||
       process.env.VERCEL_ENV === "preview" ||
       typeof requestOidcToken === "string";
-    const runtime = isVercelRuntime
-      ? await getMacRuntimeConfig(
-        false,
-        typeof requestOidcToken === "string" ? requestOidcToken : undefined,
-      )
-      : null;
+    let runtime = null;
+    if (isVercelRuntime) {
+      try {
+        runtime = await getMacRuntimeConfig(
+          false,
+          typeof requestOidcToken === "string" ? requestOidcToken : undefined,
+        );
+      } catch (error) {
+        if (process.env.VERCEL_ENV !== "preview" || !deploymentMongoUri) throw error;
+        if (macSecretAccessEnabled) applyMacRuntimeSecrets({});
+        macSecretAccessEnabled = false;
+        request.log.warn({ code: error instanceof Error ? error.name : "UNKNOWN" }, "MAC unavailable; Preview is falling back to its isolated deployment database");
+      }
+    }
     if (runtime) {
         allowedOriginsCache = runtime.allowedOrigins;
         corsOrigins.splice(0, corsOrigins.length, ...runtime.allowedOrigins);
@@ -99,8 +109,13 @@ async function initializeDatabase(request: FastifyRequest): Promise<void> {
       databaseUri = resolveMacDatabaseUri(runtime);
       config.MONGODB_URI = databaseUri;
       process.env.MONGODB_URI = databaseUri;
-    } else if (isVercelRuntime && process.env.VERCEL_ENV !== "preview") {
-      // Only Preview may fall back to its isolated Preview database variable.
+    } else if (isVercelRuntime && process.env.VERCEL_ENV === "preview") {
+      // Preview may use only its own isolated deployment URI when MAC is unavailable.
+      databaseUri = deploymentMongoUri;
+      config.MONGODB_URI = databaseUri;
+      if (databaseUri) process.env.MONGODB_URI = databaseUri;
+      else delete process.env.MONGODB_URI;
+    } else if (isVercelRuntime) {
       throw new Error("MAC_SECRET_DELIVERY_BLOCKED");
     }
     if (!databaseUri) throw new Error("MONGODB_NOT_CONFIGURED");
