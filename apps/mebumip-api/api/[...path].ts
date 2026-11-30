@@ -6,7 +6,7 @@ export default async function handler(
   response: ServerResponse,
 ): Promise<void> {
   const incomingUrl = request.url ?? "/";
-  request.url = incomingUrl.replace(/^\\/api(?=\\/|$)/, "") || "/";
+  request.url = incomingUrl.replace(/^\/api(?=\/|$)/, "") || "/";
   await app.ready();
   app.server.emit("request", request, response);
 }
