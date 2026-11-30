@@ -86,9 +86,11 @@ A green build or deployment status is not runtime acceptance. No external resour
 
 ## 5. Deployment evidence at this checkpoint
 
-- Source commit `66c75d9385cd30200bcb83f74fa09df26d553d1d`: GitHub CI passed lint, typecheck, tests and build.
-- Documentation follow-up commit `d30c414c2d3a6480ac41dc237374dcf05e671ed2`: both push and PR CI runs completed successfully.
-- GitHub Vercel statuses on `d30c414c...`: all four projects (Zuri web, Zuri API, MeBuMIP web and MeBuMIP API) reported success. These are deployment checks, not runtime acceptance.
+- Source commit `66c75d9385cd30200bcb83f74fa09df26d553d1d`: GitHub CI passed lint, typecheck, tests and build, including the MeBuMIP serverless adapter and lazy MongoDB readiness.
+- Documentation/deployment checkpoint `d30c414c2d3a6480ac41dc237374dcf05e671ed2`: both push and PR CI passed; all four Vercel project checks (Zuri web, Zuri API, MeBuMIP web and MeBuMIP API) reported success.
+- Frontend environment-isolation source commit `4e7ce48bcc01cce65198fb9ca49c67c5bf5bff78`: exact-head push CI run `46346482907` passed all 14 validation steps, including lint, typecheck, tests and build.
+- Latest branch head at this audit update: `66541dda68b2ce6b7019989dbed2af7fc99cba7a`. Exact-head push CI run `46346705400` and PR CI run `46346699256` both passed all 14 validation steps.
+- Vercel checks on the latest branch head again report `build-rate-limit` for all four projects. The last four-project deployment success remains the earlier `d30c414c...` checkpoint; no newer deployment is claimed.
 - Vercel runtime log access for `zuri-mebumip-api` returned 403 Forbidden. No runtime health or authenticated request was confirmed through that channel.
 - PR #18 remains a draft, open and unmerged. No Production release is claimed.
 
