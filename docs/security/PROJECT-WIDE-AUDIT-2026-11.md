@@ -85,8 +85,8 @@ A green build or deployment status is not runtime acceptance. No external resour
 ## 5. Deployment evidence at this checkpoint
 
 - Source commit `66c75d9385cd30200bcb83f74fa09df26d553d1d`: GitHub CI passed lint, typecheck, tests and build.
-- Documentation follow-up commit `d30c414c2d3a6480ac41dc237374dcf05e671ed2`: CI was still running at the time of this audit note.
-- GitHub Vercel statuses on `d30c414c...`: Zuri API and both MeBuMIP projects reported success; Zuri web remained pending at the last check. These are deployment checks, not runtime acceptance.
+- Documentation follow-up commit `d30c414c2d3a6480ac41dc237374dcf05e671ed2`: both push and PR CI runs completed successfully.
+- GitHub Vercel statuses on `d30c414c...`: all four projects (Zuri web, Zuri API, MeBuMIP web and MeBuMIP API) reported success. These are deployment checks, not runtime acceptance.
 - Vercel runtime log access for `zuri-mebumip-api` returned 403 Forbidden. No runtime health or authenticated request was confirmed through that channel.
 - PR #18 remains a draft, open and unmerged. No Production release is claimed.
 
@@ -101,4 +101,4 @@ A green build or deployment status is not runtime acceptance. No external resour
 7. Complete backup/restore, audit archive, browser E2E and operational acceptance.
 8. Obtain owner approval before any Production promotion, paid infrastructure change or live Meta provider action.
 
-**This report is a rolling audit checkpoint, not a declaration that every planned Zuri OS product or every Production control is complete.**
+**Audit report added at commit `b4a413cd2031e5c388488df193a636b4d9b4f7ed`. This is a rolling audit checkpoint, not a declaration that every planned Zuri OS product or every Production control is complete.**
