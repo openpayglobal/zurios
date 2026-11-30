@@ -213,3 +213,43 @@ Repository tree: 237 tracked files at this checkpoint. Focused review included:
 - MongoDB aggregation-expression review across the 26 non-test MeBuMIP API source files and 48 non-test Zuri OS API/core-platform source files found no other `$filter`, `$map` or `$reduce` expression sites.
 - CI now installs strictly from the committed lockfile with `pnpm install --frozen-lockfile`; the previous automatic lockfile-write job and its `contents:write`/`actions:write` permissions were removed. CI and CodeQL now cancel superseded branch runs to reduce duplicate push/PR analysis.
 - Exact-head validation for the latest workflow and MFA corrections is still running. The preceding run confirmed the MeBuMIP recovery-code regression was corrected, but the Zuri OS platform MFA anti-replay fixture still needed the final adjustment above. Do not treat the candidate as green until the latest run completes.
+
+
+## 30 November 2026 — end-to-end audit continuation and MAC bootstrap correction
+
+### Source and regression corrections
+
+- Corrected Meta environment validators that had double-escaped digit and version regexes. Valid Meta App IDs and explicit `vN.N` Graph/Marketing API versions now pass parsing.
+- Corrected MeBuMIP's strict platform-admin registration rate budget. A broader eight-attempt authentication policy had shadowed the intended stricter three-attempt policy; registration now reaches its strict policy.
+- Corrected the MeBuMIP MFA recovery-code MongoDB pipeline: the `$filter` expression now references the aggregation variable as `$$recoveryHash`. The prior `$recoveryHash` referenced a document field and failed to remove the consumed code.
+- OAuth state is now stored as a domain-separated HMAC using the Meta app secret, not an unkeyed SHA-256 digest. The raw state remains one-time, random and absent from logs/database records.
+- Workspace-selection tests now request a fresh one-time challenge before choosing a second workspace. Platform MFA tests use distinct one-time recovery codes for login and privileged step-up, preserving the anti-replay control.
+- The platform-admin authorization test now expects two denial audit events because it exercises two distinct denied membership mutations; the test does not suppress the audit requirement.
+- MeBuMIP infrastructure status text now renders the actual backend lifecycle state instead of hardcoding every KMS item as “Provisioned”.
+
+### Documentation integrity
+
+- Re-audited the full documentation tree: 45 documentation files, all indexed from `docs/README.md`; no missing relative links or unindexed documentation files remain.
+- Added the previously omitted Phase 1 Security Operations and Zuri OS Demo Accounts runbooks to the central index.
+
+### Runtime configuration and deployment boundary
+
+- Implemented a Production MeBuMIP database bootstrap path: the API obtains its own Vercel OIDC token, requests the MAC runtime snapshot before MongoDB initialization, validates the service-bound `mebumip-mongodb-uri` secret as a credentialed TLS Atlas SRV URI, then connects. The config schema permits a missing URI only for a Vercel Production function. Local Production still requires an explicit bootstrap URI.
+- This source path is not yet operational: MAC secret delivery remains disabled until the AWS OIDC/STS/KMS envelope-encryption trust role and key are provisioned; no `mebumip-mongodb-uri` secret has been created. The MAC internal endpoint also requires an accepted production Vercel workload identity and reachable non-SSO-blocked endpoint.
+- The MAC API itself still needs its own bootstrap `MONGODB_URI` before it can read its database-backed secret vault. It cannot fetch its own database URI from itself. The `zurios-api` Production environment must therefore receive its bootstrap MongoDB URI and required issuer/audience settings, or the architecture must add a separate external bootstrap secret provider.
+- Read-only Vercel environment-name inventory: `zurios-api` has feature-branch Preview variables but no Production variables; `zuri-mebumip-api` has no project environment variables. The MeBuMIP bootstrap is designed to avoid project env variables once MAC delivery is enabled, but it has not been deployed or live-tested.
+- Vercel deployment status remains separate from GitHub CI: the frontend Preview was READY on an earlier commit, the API Preview was ERROR on an earlier commit, and no deployment for the latest candidate SHA has been verified. No Production promotion was performed.
+
+### Vercel KMS issuer verification and rotation
+
+- The Vercel KMS list summary omitted nested signing-key and policy metadata. Individual issuer inspection confirmed four issuers, each with an active signing key and a Production project grant. The earlier inference that all issuers lacked keys/policies was incorrect and is superseded.
+- A session-JWT and audit-event key rotation was initiated. New active keys are `4c3bb914-5e1a-4f35-8ee6-254ee81c2995` and `dcd4febe-dcb8-44c5-b05f-40cfebebdfec`; the previous keys are in the configured one-hour revocation grace period. MAC inventory source was updated to the new active key IDs. The source and CI do not prove that a deployed Production function has signed/verified with the new keys.
+
+### External infrastructure still blocks acceptance
+
+- Atlas remains a Free `Cluster0`; the database inventory contains `zuri_demo` but no populated `zuri_os` or `zuri_mebumip` database. The network access list still includes `0.0.0.0/0`. No Atlas users, data, cluster settings or network rules were changed.
+- AWS KMS envelope encryption remains unconfigured. The MAC API has no verified AWS OIDC trust role/key identifiers in its Vercel environment inventory, so runtime secret delivery returns blocked and fails closed.
+- The MAC runtime endpoint requires production Vercel OIDC claims and the MeBuMIP project is still protected by Vercel access controls. A live project-to-project OIDC request must pass before this bootstrap is accepted.
+- Exact-head CI and CodeQL for the latest source are pending; do not mark this checkpoint green until both finish successfully. PR #18 remains draft and unmerged. No migrations, production deployments, Meta authorization or Atlas security changes were applied.
+
+**Release status:** source fixes are committed; CI/deployment/Production acceptance remains incomplete. Continue from the latest PR #18 head and preserve the production safety gates above.
