@@ -12,6 +12,12 @@ const base = {
   META_TOKEN_ENCRYPTION_ACTIVE_KEY_ID: "meta-2026",
 };
 
+test("allows production Vercel to bootstrap the database URI from MAC but requires a local bootstrap URI", () => {
+  assert.equal(parseConfig({ NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "production" }).success, true);
+  assert.equal(parseConfig({ NODE_ENV: "production" }).success, false);
+  assert.equal(parseConfig({ NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "preview" }).success, false);
+});
+
 test("accepts a complete explicit Meta app configuration", () => {
   assert.equal(parseConfig(base).success, true);
 });
