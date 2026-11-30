@@ -12,7 +12,7 @@ import { registerTenantMemberRoutes } from "./tenant-members.js";
 import { registerCustomerWorkflowRoutes } from "./customer-workflow.js";
 import { registerInfrastructureRoutes } from "./infrastructure.js";
 import { registerMetaRoutes } from "./meta-routes.js";
-import { getMacRuntimeConfig } from "./runtime-config-client.js";
+import { getMacRuntimeConfig, validateMacRuntimeMongoUri } from "./runtime-config-client.js";
 
 const app = Fastify({
   logger: true,
@@ -151,6 +151,27 @@ app.addHook("onRequest", async (request, reply) => {
     return reply.code(503).send({ error: "DATABASE_UNAVAILABLE" });
   }
 });
+
+// MeBuMIP is a downstream service: its production database credential is
+// bootstrapped from MAC using this Vercel function's own workload identity.
+// The MAC API itself retains a separate bootstrap database connection.
+if (!config.MONGODB_URI && process.env.VERCEL === "1" && process.env.VERCEL_ENV === "production") {
+  try {
+    const runtime = await getMacRuntimeConfig(true);
+    if (!runtime || runtime.secretAccess !== "enabled") throw new Error("MAC_SECRET_DELIVERY_BLOCKED");
+    const databaseUri = runtime.secrets["mebumip-mongodb-uri"];
+    if (!databaseUri) throw new Error("MAC_MEBUMIP_MONGODB_URI_MISSING");
+    config.MONGODB_URI = validateMacRuntimeMongoUri(databaseUri);
+    process.env.MONGODB_URI = config.MONGODB_URI;
+    applyMacRuntimeSecrets(runtime.secrets);
+    allowedOriginsCache = runtime.allowedOrigins;
+    corsOrigins.splice(0, corsOrigins.length, ...runtime.allowedOrigins);
+    allowedOriginsCacheAt = Date.now();
+    app.log.info("MeBuMIP database bootstrap completed from MAC runtime secrets");
+  } catch (error) {
+    app.log.error({ code: error instanceof Error ? error.name : "UNKNOWN" }, "MeBuMIP MAC database bootstrap unavailable; readiness remains 503");
+  }
+}
 
 // Register routes before Fastify is ready; requests cannot reach them until the
 // database and replica-set checks have passed in the onRequest gate.
