@@ -109,6 +109,8 @@ app.addHook("onRequest", async (request, reply) => {
       return reply.code(503).send({ error: "DATABASE_UNAVAILABLE" });
     }
   }
+  // Every registered API route passes this shared MongoDB-backed limiter;
+  // route-specific auth budgets are stricter and survive horizontal scaling.
   await enforceApiRateLimit(db, request, reply);
   if (reply.sent) return;
   if (process.env.VERCEL_ENV !== "production") return;
