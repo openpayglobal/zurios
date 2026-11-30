@@ -171,3 +171,14 @@ Additional corrections in PR #18:
 - Audit helper imports were reconciled to the MeBuMIP `audit-service.ts` module, including a transaction-coupled mutation/audit helper.
 
 **Current acceptance status:** exact-head CI/CodeQL must pass after the latest code changes; Vercel previews for both projects, runtime secret refresh/rotation, live MongoDB-backed OAuth state, browser customer-workspace E2E and all external provider prerequisites remain to be verified. No PR was merged and no production migration/deployment was performed.
+
+
+### Audit-chain reinspection on the PR #18 candidate
+
+A follow-up source inspection of the current PR #18 integration candidate confirms that the stronger audit-chain behavior is present in the combined MeBuMIP source:
+- `security.ts` allocates a global sequence inside the supplied MongoDB session, loads the predecessor event hash, rejects a missing/backfill-required predecessor, signs the versioned event and inserts the event hash in the same transaction.
+- `audit-service.ts` verifies contiguous sequence/predecessor/hash/signature continuity, provides dry-run-first legacy backfill planning and transactional apply, and exports only after full chain verification with a signed archive manifest.
+- `withAuditTransaction` now couples each Meta/customer-domain mutation with `appendAuditEventInTransaction` in the same transaction; external provider calls remain outside the transaction and are represented through persisted state/outbox patterns.
+- Meta integration tests now import chain verification from `audit-service.ts`, matching the PR #18 split between authorization/signing primitives and chain/archive lifecycle services.
+
+This addresses the earlier concern that the current candidate might append signed events without predecessor-linked chain continuity. It does **not** remove the required combined regression gate: run concurrent append/rollback/tamper/key-rotation/backfill/archive tests on the latest exact commit, then review the full PR #13/14 diff to ensure no security-only file or behavior was lost.
