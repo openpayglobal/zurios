@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import type { Db } from "mongodb";
 import { withAuditTransaction } from "./audit-service.js";
 
@@ -34,12 +34,13 @@ export interface MetaOAuthStateServiceOptions {
   ttlMs?: number;
   now?: () => Date;
   allowInsecureLocalhost?: boolean;
+  /** Dedicated secret used to HMAC one-time state tokens at rest. */
+  stateHashSecret: string;
 }
 
-// OAuth state is 256 bits of crypto-random entropy, not a user password.
-// SHA-256 is appropriate for a one-way lookup digest; plaintext state is never stored.
-function stateHash(state: string): string {
-  return createHash("sha256").update(state, "utf8").digest("hex");
+// Keyed HMAC prevents offline lookup-digest verification if the state collection is exposed.
+function stateHash(state: string, secret: string): string {
+  return createHmac("sha256", secret).update(state, "utf8").digest("hex");
 }
 
 function requiredText(value: string, field: string): string {
@@ -68,11 +69,14 @@ export class MetaOAuthStateService {
   private readonly now: () => Date;
   private readonly redirectUri: string;
   private readonly allowInsecureLocalhost: boolean;
+  private readonly stateHashSecret: string;
 
   constructor(private readonly db: Db, options: MetaOAuthStateServiceOptions) {
     this.ttlMs = options.ttlMs ?? 5 * 60_000;
     this.now = options.now ?? (() => new Date());
     this.allowInsecureLocalhost = options.allowInsecureLocalhost === true;
+    if (typeof options.stateHashSecret !== "string" || options.stateHashSecret.length < 32) throw new Error("META_OAUTH_STATE_HASH_SECRET_INVALID");
+    this.stateHashSecret = options.stateHashSecret;
     this.redirectUri = normalizeRedirectUri(options.redirectUri, this.allowInsecureLocalhost);
     if (!Number.isSafeInteger(this.ttlMs) || this.ttlMs < 60_000 || this.ttlMs > 15 * 60_000) throw new Error("META_OAUTH_STATE_TTL_INVALID");
   }
@@ -91,7 +95,7 @@ export class MetaOAuthStateService {
     const document: MetaOAuthStateDocument = {
       tenantId, userId, sessionId, redirectUri: this.redirectUri,
       ...(requestedScopes ? { requestedScopes } : {}),
-      stateHash: stateHash(state), createdAt, expiresAt,
+      stateHash: stateHash(state, this.stateHashSecret), createdAt, expiresAt,
     };
     await withAuditTransaction(
       this.db,
@@ -118,7 +122,7 @@ export class MetaOAuthStateService {
     if (typeof state !== "string" || state.length < 32 || state.length > 128 || !/^[A-Za-z0-9_-]+$/.test(state)) return null;
     const now = this.now();
     const record = await this.db.collection<MetaOAuthStateDocument>("metaOAuthStates").findOne({
-      stateHash: stateHash(state),
+      stateHash: stateHash(state, this.stateHashSecret),
       redirectUri: this.redirectUri,
       usedAt: { $exists: false },
       expiresAt: { $gt: now },
@@ -145,7 +149,7 @@ export class MetaOAuthStateService {
     const sessionId = requiredText(expected.sessionId, "session_id");
     const correlationId = requiredText(correlationIdInput, "correlation_id");
     const now = this.now();
-    const hash = stateHash(state);
+    const hash = stateHash(state, this.stateHashSecret);
     const collection = this.db.collection<MetaOAuthStateDocument>("metaOAuthStates");
     return withAuditTransaction(
       this.db,
