@@ -141,12 +141,12 @@ export function CustomerWorkspace() {
     finally { setBusy(false); }
   }
 
-  async function discoverMetaAssets() {
+  async function discoverMetaAssets(connectionId: string) {
     setBusy(true); setError(""); setNotice("");
     try {
       const base = await getMeBuMIPApiBase();
       await verifyMetaStepUp(base);
-      const response = await fetch(base + "/v1/tenants/" + encodeURIComponent(tenantId) + "/meta/connections/" + encodeURIComponent(selectedConnectionId) + "/assets/discover", {
+      const response = await fetch(base + "/v1/tenants/" + encodeURIComponent(tenantId) + "/meta/connections/" + encodeURIComponent(connectionId) + "/assets/discover", {
         method: "POST", credentials: "include", headers: { ...csrf(), "content-type": "application/json" },
       });
       const body = await response.json();
@@ -214,7 +214,7 @@ export function CustomerWorkspace() {
         {(data?.connections ?? []).filter((connection) => connection.status === "connected").map((connection) => <div className="phase-row" key={connection.id}>
           <div className="phase-copy"><strong>Meta business connection</strong><small>{connection.scopes.join(", ") || "Permissions not returned"}</small></div>
           <span className="status complete">connected</span>
-          <button type="button" disabled={busy || metaStepUpCode.length !== 6} onClick={() => { setSelectedConnectionId(connection.id); void discoverMetaAssets(); }}>Discover assets</button>
+          <button type="button" disabled={busy || metaStepUpCode.length !== 6} onClick={() => { setSelectedConnectionId(connection.id); void discoverMetaAssets(connection.id); }}>Discover assets</button>
           <button type="button" disabled={busy || metaStepUpCode.length !== 6} onClick={() => void disconnectMeta(connection.id)}>Disconnect</button>
         </div>)}
         {assets.length > 0 && <div className="api-table-wrap"><table><thead><tr><th>Facebook Page</th><th>Instagram Business</th><th>Availability</th></tr></thead><tbody>{assets.map((asset) => <tr key={asset.providerAssetId}><td>{asset.name}<small>{asset.tasks.join(", ")}</small></td><td>{asset.instagramBusinessAccount?.username ?? (asset.instagramBusinessAccount?.id ? "Linked account" : "Not linked")}</td><td>{asset.status}</td></tr>)}</tbody></table></div>}
