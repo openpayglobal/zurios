@@ -64,7 +64,7 @@ export function createMetaTokenVault(providerConfig: MetaProviderConfig): MetaTo
 export function createMetaOAuthStateService(
   db: Db,
   providerConfig: MetaProviderConfig,
-  options: Omit<MetaOAuthStateServiceOptions, "redirectUri"> = {},
+  options: Omit<MetaOAuthStateServiceOptions, "redirectUri" | "stateHashSecret"> = {},
 ): MetaOAuthStateService {
   if (!providerConfig.META_REDIRECT_URI) throw new Error("META_OAUTH_REDIRECT_URI_REQUIRED");
   if (!providerConfig.META_APP_SECRET) throw new Error("META_APP_SECRET_REQUIRED");
