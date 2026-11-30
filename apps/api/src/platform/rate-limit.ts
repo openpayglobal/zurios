@@ -7,6 +7,8 @@ type Policy = { match: (method: string, path: string) => boolean; limit: number;
 
 const POLICIES: readonly Policy[] = [
   { match: (method, path) => method === "POST" && path === "/auth/login", limit: 10, windowMs: 15 * 60_000 },
+  { match: (method, path) => method === "POST" && path === "/auth/refresh", limit: 30, windowMs: 60_000 },
+  { match: (method, path) => method === "POST" && path === "/auth/workspace/switch", limit: 20, windowMs: 15 * 60_000 },
   { match: (method, path) => method === "POST" && /^\/auth\/(password\/reset|email\/verify|mfa\/verify|workspace\/select)$/.test(path), limit: 8, windowMs: 15 * 60_000 },
   { match: (method, path) => method === "POST" && /^\/auth\/(access-requests|invitations\/[^/]+\/accept|memberships\/[^/]+\/accept)$/.test(path), limit: 5, windowMs: 60 * 60_000 },
   { match: (method, path) => method === "POST" && /^\/auth\/mfa\//.test(path), limit: 8, windowMs: 5 * 60_000 },
