@@ -108,7 +108,7 @@ function validateApprovalPayload(action:string,payload:unknown){
  if(action==="feature_flag.set")return z.object({key:z.string().min(2).max(100),...featureFlagSchema.shape}).parse(payload);
  if(action==="break_glass.grant")return z.object({
   userId:z.string().min(1),permissionKeys:z.array(z.string().min(1).refine(value=>BREAK_GLASS_ALLOWED_PERMISSIONS.includes(value as typeof BREAK_GLASS_ALLOWED_PERMISSIONS[number]))).min(1).max(20),
-  organizationIds:z.array(z.string().min(1)).default([]),locationIds:z.array(z.string().min(1)).default([]),
+  organizationIds:z.array(z.string().min(1)).max(50).default([]),locationIds:z.array(z.string().min(1)).max(100).default([]),
   durationMinutes:z.number().int().min(1).max(60)
  }).refine(value=>value.organizationIds.length>0||value.locationIds.length>0,{message:"Break-glass scope is required"}).parse(payload);
  if(action.startsWith("tenant."))return z.object({}).strict().parse(payload??{});
