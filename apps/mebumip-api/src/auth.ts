@@ -278,7 +278,7 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
         );
         const accepted = await db.collection("tenantInvitations").updateOne(
           { _id: currentInvitation._id, acceptedAt: { $exists: false }, revokedAt: { $exists: false } },
-          { $set: { acceptedAt: now, acceptedBy: createdUserId } },
+          { $set: { acceptedAt: now, acceptedBy: createdUserId }, $unset: { pendingKey: "" } },
           { session },
         );
         if (accepted.modifiedCount !== 1) throw new Error("INVITATION_ALREADY_USED");
@@ -347,7 +347,7 @@ export function registerAuthRoutes(app: FastifyInstance, db: Db): void {
     const now = new Date();
     const created = await db.collection("users").insertOne({ normalizedEmail: email, displayName: parsed.data.displayName, passwordHash: await hashPassword(parsed.data.password), platformRole: invitation.role, platformAdminStatus: "active", status: "active", platformAdminInvitedAt: invitation.createdAt, platformAdminAcceptedAt: now, createdAt: now, updatedAt: now });
     try {
-      const accepted = await db.collection("platformAdminInvitations").updateOne({ _id: invitation._id, acceptedAt: { $exists: false }, revokedAt: { $exists: false } }, { $set: { acceptedAt: now, acceptedBy: String(created.insertedId) } });
+      const accepted = await db.collection("platformAdminInvitations").updateOne({ _id: invitation._id, acceptedAt: { $exists: false }, revokedAt: { $exists: false } }, { $set: { acceptedAt: now, acceptedBy: String(created.insertedId) }, $unset: { pendingKey: "" } });
       if (accepted.modifiedCount !== 1) throw new Error("PLATFORM_ADMIN_INVITATION_ALREADY_USED");
       await appendAuditEvent(db, { actorUserId: String(created.insertedId), action: "platform.admin.invitation.registration.completed", targetType: "platform_admin", targetId: String(created.insertedId), outcome: "success", correlationId: request.id, metadata: { role: String(invitation.role) } });
     } catch (error) {
