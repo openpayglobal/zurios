@@ -40,8 +40,9 @@ export function validateMacRuntimeMongoUri(value: unknown): string {
       !url.username ||
       !url.password ||
       url.hash ||
-      url.searchParams.get("tls") === "false" ||
-      url.searchParams.get("ssl") === "false"
+      [...url.searchParams.entries()].some(([key, option]) =>
+        (key.toLowerCase() === "tls" || key.toLowerCase() === "ssl") && option.toLowerCase() === "false"
+      )
     ) throw new Error("MAC_MONGODB_URI_INVALID");
     return value;
   } catch {
