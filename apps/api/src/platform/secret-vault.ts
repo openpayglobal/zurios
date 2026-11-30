@@ -42,6 +42,13 @@ export type MacSecretEnvelope = {
   ciphertext: string;
 };
 
+/** Prevent a modified database envelope from selecting an arbitrary KMS key. */
+export function assertMacSecretKmsKeyArn(envelope: MacSecretEnvelope, configuredKeyArn: string | undefined): void {
+  if (!configuredKeyArn || envelope.kmsKeyArn !== configuredKeyArn) {
+    throw new Error("MAC_SECRET_KMS_KEY_MISMATCH");
+  }
+}
+
 export function isMacSecretVaultConfigured(): boolean {
   return Boolean(process.env.AWS_REGION && process.env.AWS_ROLE_ARN && process.env.MAC_SECRETS_KMS_KEY_ARN);
 }
@@ -170,8 +177,10 @@ async function decryptWithKmsClient(
   envelope: MacSecretEnvelope,
   context: MacSecretContext,
 ): Promise<string> {
+  const configuredKeyArn = process.env.MAC_SECRETS_KMS_KEY_ARN;
+  assertMacSecretKmsKeyArn(envelope, configuredKeyArn);
   const unwrapped = await kms.send(new DecryptCommand({
-    KeyId: envelope.kmsKeyArn,
+    KeyId: configuredKeyArn,
     CiphertextBlob: Buffer.from(envelope.encryptedDataKey, "base64"),
     EncryptionContext: {
       application: "zuri-os-mac",
