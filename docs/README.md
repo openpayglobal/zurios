@@ -95,6 +95,8 @@ Product mirrors are maintained using `pnpm docs:sync` and verified using `pnpm d
 
 - [MeBuMIP End-User Workflow](./ux/MEBUMIP-END-USER-WORKFLOW.md) — customer journey from access request and identity verification through workspace onboarding, Meta connections, assets, product operations and integrations.
 - [MAC Infrastructure and Secrets Management](./operations/MAC-INFRASTRUCTURE-AND-SECRETS-MANAGEMENT.md) — MAC-managed infrastructure inventory, cryptographic key lifecycles, Vercel KMS workload identity, MongoDB/provider credential provisioning and security boundaries.
+- [MeBuMIP Phase 1 Security Operations](./operations/MEBUMIP-PHASE1-SECURITY-OPERATIONS.md) — Phase 1 controls, deployment prerequisites, security verification and operational acceptance.
+- [Zuri OS Demo Accounts](./operations/ZURI-OS-DEMO-ACCOUNTS.md) — safe demo-account lifecycle, credentials policy and non-production testing boundaries.
 - [User Workflow and Infrastructure Progress](./project/USER-WORKFLOW-INFRASTRUCTURE-PROGRESS.md) — why the workflow is not yet live, what exists in source, KMS resource created, and remaining activation gates.
 
 
