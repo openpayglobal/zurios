@@ -77,11 +77,12 @@ Likewise, provider access tokens must be issued by Meta or another provider afte
 
 ## Vercel KMS managed signing issuers provisioned — 2026-11-21
 
-Three separate RS256 KMS issuers now exist, each with server-generated active signing key material and a project grant restricted to the `zurios-api` Production project:
+Four separate RS256 KMS issuers now exist, each with server-generated active signing key material and a Production project grant:
 
 - Workload identity: `5653e1ff-fd71-4a0d-8720-380cdfcaf2c4`, key `75899278-1e19-4444-bec0-141dc4d17eb0`.
-- User session JWT signing: `16d2fb82-30b7-4a0d-8c4e-49fb1de92919`, key `2900b63b-5eed-4689-8726-b05a4618967f`.
-- Audit event signing: `55210f93-c052-45a5-aeb8-e083ed0d5dce`, key `da6060ee-9fda-4389-a652-281c256be6d2`.
+- User session JWT signing: `16d2fb82-30b7-4a0d-8c4e-49fb1de92919`, active key `4c3bb914-5e1a-4f35-8ee6-254ee81c2995`.
+- Audit event signing: `55210f93-c052-45a5-aeb8-e083ed0d5dce`, active key `dcd4febe-dcb8-44c5-b05f-40cfebebdfec`.
+- MeBuMIP runtime workload identity: `501ff21c-7c24-4e9e-b23e-789256cd6edd`, active key `5d401897-e851-438f-a56c-b28453aff756`.
 
 The API exposes a platform-permission-protected `GET /v1/mac/infrastructure` inventory route and the MeBuMIP MAC now has an Infrastructure & Secrets panel. It returns only non-secret metadata, probes the connected database's replica-set/transaction topology, and reports current environment-based key/origin/provider readiness. KMS keyrings are marked provisioned but pending runtime signer/verifier integration; no claim is made that they already sign application sessions or audit events.
 
@@ -169,7 +170,7 @@ The MAC vault is now consumed by both first-party API workloads in source:
 - **Zuri OS API:** after its database is ready, it reads only \`zuri-os-jwt-secret\`, \`zuri-os-mfa-encryption-key\`, \`zuri-os-mfa-encryption-keyring\` and \`zuri-os-mfa-encryption-active-key-id\` for its own verified Production identity. It updates its live auth configuration without a deployment. Versioned MFA and invitation envelopes preserve old-key decryption during key rotation.
 - **MeBuMIP API:** its Vercel OIDC runtime client retrieves the service-scoped secret snapshot from MAC and atomically applies validated Resend, mail sender, MFA and audit key/keyring values to the running process. Missing IDs clear revoked values. A failed Production refresh clears the runtime secrets rather than retaining a credential indefinitely.
 - Both APIs audit secret-bundle access. Readiness is blocked when required Production runtime keys are absent. The runtime refresh interval is five seconds; this is application-level runtime configuration, not a mutation of Vercel's native \`process.env\` deployment settings.
-- **Bootstrap exception:** the MAC API must obtain its own MongoDB URI before it can read its own database-backed vault. The Zuri OS API \`MONGODB_URI\` therefore remains a bootstrap deployment setting. MeBuMIP's database URI also remains a bootstrap setting in the current startup design. The AWS region, role ARN and KMS key ARN are provider identifiers required to initialize the envelope-encryption adapter.
+- **Bootstrap exception:** the MAC API must obtain its own MongoDB URI before it can read its own database-backed vault. The Zuri OS API \`MONGODB_URI\` therefore remains a bootstrap deployment setting. MeBuMIP now obtains its Production database URI from the service-scoped MAC runtime snapshot before connecting; this remains blocked until the AWS KMS vault is provisioned and the `mebumip-mongodb-uri` secret is registered. The AWS region, role ARN and KMS key ARN are provider identifiers required to initialize the envelope-encryption adapter.
 - Secret rotation and revocation after bootstrap do not require redeployment. Changing Vercel's native environment variables still follows Vercel's deployment semantics.
 
 For key rotation, add the new key to the JSON keyring first, then switch the active key ID, and retain the legacy key until historical encrypted data/audit events are re-encrypted or retired under an approved retention plan.
