@@ -101,7 +101,7 @@ export function registerMetaRoutes(app: FastifyInstance, db: Db, dependencies: M
     return {
       ...configured,
       states: new MetaOAuthStateService(db, {
-        redirectUri: services.redirectUri,
+        redirectUri: configured.redirectUri,
         allowInsecureLocalhost: configured.allowInsecureLocalhost,
       }),
     };
@@ -135,7 +135,7 @@ export function registerMetaRoutes(app: FastifyInstance, db: Db, dependencies: M
       tenantId,
       userId: resolved.principal.userId,
       sessionId: String(resolved.sessionId),
-      redirectUri: configured.redirectUri,
+      redirectUri: services.redirectUri,
       requestedScopes: scopes,
     };
     const created = await states.create(context, request.id);
