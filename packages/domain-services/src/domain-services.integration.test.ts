@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {MongoClient} from "mongodb";
 import {
- createWarehouse,recordStockMovement,reserveStock,commitReservation,
+ createWarehouse,recordStockMovement,reserveStock,commitReservation,releaseReservation,
  createAccount,createFiscalPeriod,createPurchaseOrder,createInvoice,postJournalEntry,allocateInvoicePayment,
  registerPosTerminal,openCashierShift,closeCashierShift,completePosSale,refundPosSale,acceptOfflinePosCommand,ensureDomainServiceIndexes
 } from "./index.js";
@@ -45,6 +45,16 @@ test("tenant-scoped Inventory, ERP and POS commands commit with idempotency and 
   balance=await db.collection<any>("inventory_stock_balances").findOne({tenantId,warehouseId:"warehouse-a",sku:"SKU-1"});
   assert.equal(balance.quantityOnHandMilli,5000);
   assert.equal(balance.quantityReservedMilli,0);
+
+  await reserveStock(db,{tenantId,idempotencyKey:"stock-reserve-release-001",reservationId:"reservation-release-001",orderId:"order-release-001",warehouseId:"warehouse-a",lines:[{sku:"SKU-1",quantityMilli:1000}],status:"reserved",expiresAt:new Date(Date.now()+60_000).toISOString()},actorId);
+  await releaseReservation(db,tenantId,"reservation-release-001",actorId,"stock-release-001");
+  const releaseEvent=await db.collection("outbox_events").findOne({tenantId,aggregateType:"reservation",aggregateId:"reservation-release-001"});
+  assert.equal(releaseEvent?.eventType,"inventory.stock.released");
+  const releasedReservation=await db.collection("inventory_reservations").findOne({tenantId,reservationId:"reservation-release-001"});
+  assert.equal(releasedReservation?.status,"released");
+  balance=await db.collection<any>("inventory_stock_balances").findOne({tenantId,warehouseId:"warehouse-a",sku:"SKU-1"});
+  assert.equal(balance.quantityReservedMilli,0);
+  assert.equal(balance.quantityOnHandMilli,5000);
 
   await createAccount(db,tenantId,actorId,{accountCode:"1000",name:"Cash",accountType:"asset",normalBalance:"debit"});
   await createAccount(db,tenantId,actorId,{accountCode:"4000",name:"Sales Revenue",accountType:"income",normalBalance:"credit"});
