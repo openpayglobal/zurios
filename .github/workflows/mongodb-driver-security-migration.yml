@@ -1,0 +1,67 @@
+name: MongoDB driver security migration verification
+
+on:
+  pull_request:
+    branches: [feat/mac-secrets-user-workflow-v2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mongodb-driver-security-migration-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MONGODB_TEST_URI: mongodb://localhost:27017/?replicaSet=rs0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Verify patched driver declarations
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          for (const path of ['apps/api/package.json', 'apps/mebumip-api/package.json', 'packages/core-platform/package.json']) {
+            const pkg = JSON.parse(readFileSync(path, 'utf8'));
+            if (pkg.dependencies.mongodb !== '^7.10.0') throw new Error(path + ': expected mongodb ^7.10.0');
+            console.log(pkg.name + ': ' + pkg.dependencies.mongodb);
+          }
+          NODE
+          grep -q 'mongodb@7.10.0' pnpm-lock.yaml
+          pnpm --version
+      - name: Install frozen workspace lockfile
+        run: pnpm install --frozen-lockfile
+      - name: Audit all workspace dependencies
+        run: pnpm audit --audit-level=high
+      - name: Start MongoDB replica set
+        run: |
+          docker run -d --name zuri-mongo -p 27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all
+          for i in $(seq 1 30); do
+            if docker exec zuri-mongo mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' 2>/dev/null | grep -q 1; then break; fi
+            sleep 1
+          done
+          docker exec zuri-mongo mongosh --quiet --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]})'
+          for i in $(seq 1 30); do
+            if docker exec zuri-mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; then exit 0; fi
+            sleep 1
+          done
+          docker logs zuri-mongo
+          exit 1
+      - name: Run lint
+        run: pnpm lint
+      - name: Run type checks
+        run: pnpm typecheck
+      - name: Run all tests
+        run: pnpm test
+      - name: Build all workspaces
+        run: pnpm build
