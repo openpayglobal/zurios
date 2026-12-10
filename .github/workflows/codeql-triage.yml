@@ -66,7 +66,7 @@ jobs:
                 const uri = location?.artifactLocation?.uri ?? "(unknown file)";
                 const line = location?.region?.startLine ?? 0;
                 const rule = rules.get(result.ruleId);
-                const message = (result.message?.text ?? rule?.shortDescription?.text ?? "").replace(/\\s+/g, " ").slice(0, 700);
+                const message = (result.message?.text ?? rule?.shortDescription?.text ?? "").replace(/\[([^\]]+)\]\(\d+\)/g, "$1").replace(/\s+/g, " ").slice(0, 700);
                 const coveredByGlobalLimiter = result.ruleId === "js/missing-rate-limiting" && (uri.startsWith("apps/api/src/") || uri.startsWith("apps/mebumip-api/src/"));
                 // Password-reset links are 32-byte random opaque tokens, not passwords.
                 // Their SHA-256 digest is stored for lookup; actual account passwords use Argon2id.
