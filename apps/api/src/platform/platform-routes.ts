@@ -42,7 +42,7 @@ function permit(db:Db,ipHashSecret:string,permission:string){return async(reques
  const p=principal(request);
  if(!authorize(p,{permission,resourceTenantId:p.tenantId}))return denied(db,request,reply,p,ipHashSecret,"FORBIDDEN");
  const decision=await evaluatePolicy(db,p.tenantId,{
-  subject:{userId:p.userId,roleKeys:p.roleKeys,...p.attributes},
+  subject:{userId:p.userId,membershipId:p.membershipId,roleKeys:p.roleKeys,...p.attributes},
   resource:{tenantId:p.tenantId,resourceType:"platform_api",path:request.routeOptions.url??"",method:request.method},
   action:permission,environment:{}
  });
