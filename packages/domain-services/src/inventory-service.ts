@@ -1,4 +1,4 @@
-import {randomUUID} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
 import type {ClientSession,Db} from "mongodb";
 import {appendOutboxEvent,runIdempotentMutation} from "@zuri/core-platform";
 import {auditDomainMutation} from "./audit.js";
@@ -72,19 +72,21 @@ export async function recordStockMovement(db:Db,input:unknown,actorId:string){
   return {statusCode:201,body:{movementId:movement.movementId}};
  });
 }
-async function settleReservation(db:Db,session:ClientSession,tenantId:string,reservationId:string,actorId:string,action:"commit"|"release"){
+async function settleReservation(db:Db,session:ClientSession,tenantId:string,reservationId:string,actorId:string,action:"commit"|"release"|"expire"){
  const c=db.collection<Reservation>("inventory_reservations");
  const reservation=await c.findOne({tenantId,reservationId,status:"reserved"},{session});
  if(!reservation)throw new Error("ACTIVE_RESERVATION_NOT_FOUND");
- if(action==="commit"&&reservation.expiresAt<=new Date())throw new Error("RESERVATION_EXPIRED");
+ const now=new Date();
+ if(action==="commit"&&reservation.expiresAt<=now)throw new Error("RESERVATION_EXPIRED");
+ if(action==="expire"&&reservation.expiresAt>now)throw new Error("RESERVATION_NOT_EXPIRED");
  const movementId=action+":"+reservationId,now=new Date();
  for(const line of reservation.lines){
   await applyDelta(db,session,{onHand:action==="commit"?-line.quantityMilli:0,reserved:-line.quantityMilli,movementId,movementType:action==="commit"?"consume":"release",referenceType:"reservation",referenceId:reservationId,actorId,occurredAt:now,leg:line.sku},tenantId,reservation.warehouseId,line.sku,line.quantityMilli);
  }
- const update=await c.updateOne({tenantId,reservationId,status:"reserved"},{$set:{status:action==="commit"?"committed":"released",updatedAt:now}},{session});
+ const update=await c.updateOne({tenantId,reservationId,status:"reserved"},{$set:{status:action==="commit"?"committed":action==="expire"?"expired":"released",updatedAt:now}},{session});
  if(update.matchedCount!==1)throw new Error("RESERVATION_CONCURRENT_MODIFICATION");
- await appendOutboxEvent(db,session,{tenantId,eventType:action==="commit"?"inventory.stock.consumed":"inventory.stock.released",aggregateType:"reservation",aggregateId:reservationId,payload:{reservationId,orderId:reservation.orderId,warehouseId:reservation.warehouseId,lines:reservation.lines}});
- await auditDomainMutation(db,session,tenantId,actorId,action==="commit"?"inventory.reservation.committed":"inventory.reservation.released","inventory_reservation",reservationId,{orderId:reservation.orderId,warehouseId:reservation.warehouseId});
+ await appendOutboxEvent(db,session,{tenantId,eventType:action==="commit"?"inventory.stock.consumed":action==="expire"?"inventory.stock.expired":"inventory.stock.released",aggregateType:"reservation",aggregateId:reservationId,payload:{reservationId,orderId:reservation.orderId,warehouseId:reservation.warehouseId,lines:reservation.lines}});
+ await auditDomainMutation(db,session,tenantId,actorId,action==="commit"?"inventory.reservation.committed":action==="expire"?"inventory.reservation.expired":"inventory.reservation.released","inventory_reservation",reservationId,{orderId:reservation.orderId,warehouseId:reservation.warehouseId});
 }
 export async function reserveStock(db:Db,input:unknown,actorId:string){
  const reservation=StockReservationSchema.parse(input);
@@ -116,6 +118,33 @@ export async function releaseReservation(db:Db,tenantId:string,reservationId:str
   return {statusCode:200,body:{reservationId,status:"released"}};
  });
 }
+export async function expireReservation(db:Db,tenantId:string,reservationId:string,actorId:string,key:string){
+ return runIdempotentMutation(db,{tenantId,actorId,operation:"inventory.expire_reservation",key,request:{reservationId}},async session=>{
+  await settleReservation(db,session,tenantId,reservationId,actorId,"expire");
+  return {statusCode:200,body:{reservationId,status:"expired"}};
+ });
+}
+
+/** Release all due reservations in a bounded, idempotent batch. Invoke from a trusted scheduler/worker. */
+export async function expireDueStockReservations(db:Db,tenantId:string,actorId:string,limit=100){
+ if(!Number.isInteger(limit)||limit<1||limit>500)throw new Error("INVALID_EXPIRY_BATCH_LIMIT");
+ const now=new Date();
+ const due=await db.collection<Reservation>("inventory_reservations")
+  .find({tenantId,status:"reserved",expiresAt:{$lte:now}},{projection:{_id:0,reservationId:1,expiresAt:1}})
+  .sort({expiresAt:1,reservationId:1}).limit(limit).toArray();
+ let expired=0;
+ for(const reservation of due){
+  const digest=createHash("sha256").update(reservation.reservationId).digest("hex").slice(0,48);
+  try{
+   await expireReservation(db,tenantId,reservation.reservationId,actorId,"expiry:"+digest);
+   expired++;
+  }catch(error){
+   if(!(error instanceof Error)||!["ACTIVE_RESERVATION_NOT_FOUND","RESERVATION_NOT_EXPIRED"].includes(error.message))throw error;
+  }
+ }
+ return {examined:due.length,expired};
+}
+
 export async function commitReservationInTransaction(db:Db,session:ClientSession,tenantId:string,reservationId:string,actorId:string){
  await settleReservation(db,session,tenantId,reservationId,actorId,"commit");
 }
