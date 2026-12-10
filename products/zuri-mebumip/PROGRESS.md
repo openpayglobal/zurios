@@ -297,3 +297,156 @@ No live Meta app credentials, business portfolio, Tech Provider verification, Ap
 
 
 **Public access-request privacy gate verification (2026-11-20):** added `GET /auth/public-config`, browser gating of the Request Zuri OS action, an optional HTTPS privacy-notice link, and a production config rule that refuses to enable public intake without the notice URL. Access requests default to disabled. Integration coverage verifies enabled/disabled public configuration, notice URL exposure, 503 behavior when disabled, non-enumerating rate limits and no account/tenant provisioning. Repository CI run 44748329176 passed both OpenAPI lint checks, route drift, typecheck, tests and build. Test totals: 52 (45 passed, 7 skipped, 0 failed). MeBuMIP Phase 1 run 44748328927 passed all API and web checks; all 23 API tests passed.
+
+
+## Runtime module-resolution correction — 2026-11-22 UTC
+
+The first READY Zuri OS API Preview was runtime-tested using the protected Vercel URL fetch path. Both `GET /health/live` and `GET /health/ready` initially returned HTTP 500 / `FUNCTION_INVOCATION_FAILED`. Vercel runtime logs isolated the cause: Node attempted to load `@zuri/core-platform/src/index.ts` from the production function bundle, but the workspace package exposed TypeScript source instead of executable JavaScript.
+
+Corrected the package contract:
+
+- `packages/core-platform/package.json` now exports `dist/index.js` for ESM runtime and `dist/index.d.ts` for TypeScript consumers.
+- Added `packages/core-platform/tsconfig.build.json` to emit JavaScript, source maps and declaration files from the package source.
+- `apps/api` build now compiles `@zuri/core-platform` before compiling the API, so direct Vercel builds cannot omit the shared package artifact.
+- Exact-head repository CI runs `44989291690` and `44989287142` both passed on commit `ae406d569ad3cc1d5eb266ca5cfca70469d46d1e` (OpenAPI validation, route drift, docs mirror, typecheck, tests and build).
+- Independently ran the API build in an isolated Vercel sandbox and imported `@zuri/core-platform` from the compiled API runtime; Node resolved the package and exposed 53 exports successfully.
+
+**Deployment gate:** the corrected source has not yet been deployed. Vercel rejected the next API deployment request with HTTP 402 `api-deployments-free-per-day`, retry-after 86,400 seconds. The previous READY deployment therefore still has the runtime module-resolution error and must not be treated as healthy. Repeat deployment, `/health/live`, `/health/ready`, and authenticated login acceptance after the limit resets. Preview SSO has not been disabled; the temporary manual bypass used during diagnosis was revoked.
+
+
+## Runtime export regression test and current CI — 2026-11-22 UTC
+
+Added `apps/api/src/platform/core-platform-runtime.test.ts` to guard the compiled workspace package contract. The test imports the package through the same Node ESM resolution path used by the deployed API and asserts the event publisher, outbox worker, idempotent mutation, outbox writer and approval-request exports exist. This catches a future regression back to exporting raw TypeScript source.
+
+Exact-head GitHub Actions runs `44989687455` and `44989683049` both passed on `4d12a6bf95c34db9e15f6cf289890e373f373138`: OpenAPI 3.1 validation for both APIs, route drift, product documentation mirror check, typecheck, tests and build. The API runtime import regression test is included in the API test suite.
+
+The latest API deployment `dpl_z8JPqXF4i9qexDNig1LGEYqXCCFW` was built from the prior source commit and is still unhealthy at runtime. The fix is committed and CI-verified, but Vercel's deployment API again returned HTTP 402 `api-deployments-free-per-day` with retry-after 86,400 seconds. No live login is claimed until the corrected commit is deployed and both health endpoints pass. The Zuri OS web Preview is HTTP 200 / READY and remains SSO-protected.
+
+
+## Health semantics and MAC workload-identity transport — 2026-11-22 UTC
+
+- Zuri OS API now registers `/health/live` and `/health/ready` before Atlas initialization and keeps the HTTP service available when MongoDB cannot connect. Liveness remains HTTP 200; readiness returns HTTP 503 with a non-secret database state. A Vercel sandbox smoke test with a deliberately unavailable local MongoDB verified both responses and confirmed that the process remains running.
+- MeBuMIP's MAC runtime-config client now sends its short-lived Vercel OIDC token both as the application `Authorization: Bearer` credential and as Vercel's `x-vercel-trusted-oidc-idp-token` Deployment Protection trusted-source proof. A unit test asserts both headers are present.
+- Exact-head GitHub CI runs `44989972867` and `44989968679` passed on `746ec6dd7b378df2a2c4657cc44b9f1fa1a36a00` (both OpenAPI contracts, route drift, docs mirror, typecheck, tests and build).
+- **Still requires Vercel owner security configuration:** the Zuri OS API project must explicitly trust the MeBuMIP API project as a Trusted Source for the intended Production-to-Production call. This is a cross-project Deployment Protection access-control grant and has not been added without owner authorization. Existing SSO protection remains enabled.
+- MAC can currently update non-secret runtime configuration (approved API/browser origins and public settings) without redeploy when the runtime-config consumer can reach it. Secret values remain unavailable from MAC pending an encryption KMS/HSM and secure bootstrap design; database bootstrap credentials remain deployment-scoped. Do not describe the complete secret-vault/no-redeploy requirement as finished.
+
+
+## Demo autofill password/hash consistency — 2026-11-22 UTC
+
+Verified the exact branch-scoped `VITE_DEMO_PASSWORD` against the three stored Argon2id password hashes retrieved from the isolated `zuri_demo` database. All three checks returned `passwordMatches: true` for standard member, multi-workspace member and unassigned identity. The check ran in an ephemeral Vercel sandbox; the password was passed as a transient environment variable and was not printed or committed. This verifies the autofill password is synchronized with the seeded demo accounts; live API login still awaits a corrected API Preview deployment.
+
+
+## MAC workload secret delivery allowlist hardening — 2026-11-24
+
+- Replaced broad service-wide secret delivery with explicit secret-ID allowlists for each Production workload. MeBuMIP API receives only mail, MFA and audit-signing secrets; Zuri OS API receives only its JWT and MFA keys.
+- Both the Zuri OS API's own refresh and the internal MAC workload endpoint use the shared allowlisted vault reader. MongoDB selection also requires Production environment, authorized service and non-revoked state.
+- Regression tests cover both workload allowlists. Full CI passed on implementation commit `c82b76a1dc985fa892c76a1c5dd6f0ee83603d23` (run `45369507739`) and docs head `3c68434c3f226698da41436f9cbd2ee6e513a224` (run `45369769377`).
+- Deployment/live acceptance remains blocked by Vercel's build-rate limit and external AWS/Production provisioning. No Production secret delivery is claimed.
+
+
+## MeBuMIP MAC runtime snapshot validation — 2026-11-24
+
+- The runtime-config client now validates MAC snapshots before applying them: safe revision, exact service identity, exact HTTPS API/browser origins, unique browser origins, recognized secret-access state and only approved MeBuMIP secret IDs with string values.
+- Blocked secret delivery cannot contain secret values. Invalid or unexpected snapshots are rejected before process configuration changes.
+- Added regression tests for valid snapshots, malformed revisions, unsafe/duplicate origins, unknown secret IDs, invalid values and blocked-delivery behavior.
+- Client commit `b89e6d5b4f75bfa91a60ac9d0871be97d00e36df`; tests commit `3ecb381816c443f06044d8ab4063b0a9ba4d305e`; exact-head CI run **45373177245** passed all validations, typecheck, tests and build.
+- Live deployment acceptance remains blocked by Vercel deployment access/quota and outstanding AWS/Production provisioning.
+
+
+## MeBuMIP MAC identity-destination hardening — 2026-11-24
+
+- Closed a credential-forwarding trust-boundary gap: the MeBuMIP API now validates `MAC_RUNTIME_CONFIG_URL` before obtaining/sending its short-lived Vercel OIDC identity. The destination is pinned to the approved MAC HTTPS host and exact internal runtime-config path; alternate hosts, HTTP, ports, credentials, path changes, query strings and fragments are rejected.
+- Runtime-config bearer headers reject empty and CR/LF-injected tokens.
+- Added regression tests for approved destination acceptance and malicious/malformed destination rejection, plus token-header validation.
+- Implementation commit: `64b87a53f7d5c4daa05ad14025841192a5e69b95`; test commit: `bcb7fa406ec665c7c9744cc7c9040325b8dc1bac`.
+- Initial CI exposed an over-broad CR/LF character-class check that rejected ordinary token strings; corrected the expression and changed the regression test to inject actual CR/LF bytes. Final exact-head push CI run **45386574943** and PR CI run **45386581584** both passed install, replica-set setup, both OpenAPI validations, route-drift validation, documentation mirror validation, typecheck, tests and build on `178d6af4f474cf75660c7b8704abbc34d99205fe`.
+- This is a source-level control-plane security fix. It does not constitute deployed OIDC/MAC acceptance; Vercel deployment checks remain blocked by `build-rate-limit`.
+
+
+## MeBuMIP workload identity request hardening — 2026-11-24
+
+- Removed the ability for an inbound HTTP request header to supply the OIDC token used by the MeBuMIP API when calling MAC. The API now obtains its workload identity inside the Vercel function through `@vercel/oidc`; caller-controlled request headers are not identity credentials.
+- MAC runtime-config requests now explicitly disable caching and reject HTTP redirects, preventing an identity-bearing request from following an unexpected redirect.
+- Added a regression test asserting `cache: no-store` and `redirect: error` on MAC runtime-config requests.
+- Implementation commits: `1ef37a815762de42ca31d72fa89680277b36de34`, `3b0bddc1865116fdbd03ebc96eca64ea43ea5bb8`; request-policy/test commits: `3ce2a6ec7263a0861e2553edd86fd704c910bb1a`, `cc89ed6fb90646cc8eb0112ba2e416f52067d043`.
+- Exact-head push CI run `45388310743` and PR CI run `45388317050` both passed install, Mongo replica-set setup, both OpenAPI validations, route-drift validation, documentation mirror validation, typecheck, tests and build on `cc89ed6fb90646cc8eb0112ba2e416f52067d043`.
+- This verifies source and CI only. Live Vercel deployment and Production MAC/OIDC/AWS acceptance remain blocked by Vercel `build-rate-limit` and unprovisioned Production dependencies.
+
+
+## 29 November 2026 — holistic audit continuation
+
+- Fixed MAC workload owner-ID validation and aligned MeBuMIP runtime CORS with CSRF origin validation.
+- Added a Vercel serverless API handler, dedicated local development entrypoint and lazy MongoDB readiness initialization.
+- Source commit `66c75d9385cd30200bcb83f74fa09df26d553d1d` passed lint, typecheck, tests and build; documentation commit `d30c414c2d3a6480ac41dc237374dcf05e671ed2` passed CI and all four Vercel deployment checks reported success.
+- Deployed runtime health, database connectivity, authentication and MAC secret delivery remain unverified; runtime-log access returned 403. Meta credentials/provider prerequisites remain deferred.
+- See `docs/security/PROJECT-WIDE-AUDIT-2026-11.md` for complete findings and open gates.
+
+
+### Frontend API environment isolation — 29 November 2026
+
+- MeBuMIP web validates the MAC-provided Production API origin as an exact HTTPS origin and requires its current frontend origin to be MAC-approved.
+- Local development uses localhost:4100. Production uses MAC runtime configuration. Preview requires `VITE_MEBUMIP_API_BASE`; without it, the app fails closed instead of calling the Production API.
+- MAC bootstrap fetches are bounded by five seconds. The Vite build exposes only the deployment environment through `VITE_VERCEL_ENV`.
+- Source commit `4e7ce48bcc01cce65198fb9ca49c67c5bf5bff78` passed lint, typecheck, tests and build. A Preview API origin is still an explicit Vercel setting until MAC gains environment-scoped Preview origins.
+- Full findings are in `docs/security/PROJECT-WIDE-AUDIT-2026-11.md`.
+
+
+### Latest audit verification — 29 November 2026
+
+- Frontend API-origin isolation source commit `4e7ce48bcc01cce65198fb9ca49c67c5bf5bff78` passed exact-head Full CI run `46346482907`.
+- Latest branch head `66541dda68b2ce6b7019989dbed2af7fc99cba7a` passed push CI run `46346705400` and PR CI run `46346699256`; both completed OpenAPI validation, route drift, docs mirrors, lint, typecheck, tests and build.
+- All four Vercel checks on the latest branch head are blocked by `build-rate-limit`. The last checkpoint with all four Vercel deployment checks green is `d30c414c2d3a6480ac41dc237374dcf05e671ed2`.
+- Runtime log access remains 403 Forbidden, so deployed health/readiness and authenticated flows are not accepted. See `docs/security/PROJECT-WIDE-AUDIT-2026-11.md` for the current evidence and remaining gates.
+
+
+### 30 November 2026 — dependency, CI and infrastructure audit continuation
+
+- Remediated GHSA-mrhx-c7xc-m3w5 across all three direct Zod consumers: Zuri API, MeBuMIP API and core-platform now use Zod 4.6.7; both APIs use `@vercel/oidc` 5.0.0. Migrated all one-argument `z.record` schemas, preserved the audit-export nested default, bounded membership/policy/feature-flag/break-glass collections and added regression tests.
+- Root `pnpm-lock.yaml` is now committed as `194161b9bcb8bdf5327d7af2136cc769153e6b62`. Exact-commit CI workflow-dispatch run `46349299034` passed frozen install, high/critical dependency audit, both OpenAPI checks, route drift, docs mirror, lint, typecheck, tests and build.
+- Source integration commit `11d3dd3d203669e0350be41b50f3540c350a3ad3` passed push CI `46349169972`, PR CI `46349175285` and CodeQL `46349170033`.
+- Added weekly Dependabot updates, CodeQL JavaScript/TypeScript `security-extended` analysis, immutable action/image pins and a CODEOWNERS file. GitHub still reports `main`, the integration branch and the working branch as unprotected, so code-owner approval is not yet enforced.
+- Read-only Atlas audit: the only cluster is FREE `Cluster0` (AWS EU_WEST_3, MongoDB 8.0.39). Database inventory contains `zuri_demo` but no `zuri_os` or `zuri_mebumip`; the demo DB has 3 users, 3 memberships, 2 tenants, 0 sessions and one seed run. Atlas reports zero open alerts.
+- Atlas network access still includes `0.0.0.0/0`; DB users include an atlasAdmin principal, two Preview read/write principals scoped to `zuri_os`, one `zuri_os` runtime principal and one demo runtime principal. No rules or users were changed because Vercel egress and active credential use have not been verified. The broad access rule must be removed only after a safe connectivity plan is proven.
+- Latest PR head is `38f40f22ca00cc171f6542240753b956b53940a7`; its documentation CI/CodeQL checks are pending. Vercel deployment checks on the preceding source checkpoint continue to fail with `build-rate-limit` for all four projects. Runtime logs, environment inventory and firewall/security review access return 403.
+- Full findings and exact evidence are in `docs/security/PROJECT-WIDE-AUDIT-2026-11.md`. Production remains unaccepted.
+
+
+## 30 November 2026 — customer workflow and Meta foundation update
+
+This entry supersedes earlier Phase 1 notes where customer onboarding and Meta OAuth were listed as wholly unimplemented.
+
+### Phase 1 / customer journey source implementation
+
+- Customer workspace navigation and `CustomerWorkspace.tsx` are now wired into the MeBuMIP app.
+- Authenticated users receive only active tenant memberships; multiple memberships require explicit workspace selection.
+- The onboarding API returns tenant-scoped checklist/profile/member/provider-readiness data. Business profile updates are strict-schema validated and transactionally audited.
+- The customer UI supports member listing and MFA-step-up-protected team invitations using the existing tenant invitation lifecycle.
+- The customer workspace and Meta connection endpoints are source-implemented on PR #18. The Meta connect action remains disabled until MAC reports complete provider configuration.
+
+### Objective A — Meta provider foundation (not objective completion)
+
+- Added explicit-version Graph API transport, app-secret proof, bounded safe GET retries, token redaction, same-origin pagination and provider error normalization.
+- Added tenant/user/session/redirect/scope-bound single-use OAuth state.
+- Added dedicated AES-256-GCM Meta token encryption with tenant/connection associated data and key rotation.
+- Added audited Meta connection creation/list/disconnect and tenant-scoped Facebook Page / linked Instagram Business account discovery.
+- Added MAC-delivered Meta app configuration and a dedicated token keyring that cannot reuse MFA or audit-signing key material.
+- Added MongoDB indexes, OpenAPI contracts, configuration tests, Meta route tests and integration tests.
+
+### Still outstanding / explicitly blocked
+
+- Meta Business Portfolio and developer app creation/verification, provider credentials, production redirect-domain verification, App Review and Tech Provider approvals.
+- Real webhook verification, durable inbox/deduplication/replay, publishing, inbox/comments, insights and permission-grant reconciliation.
+- Advertising (Objective B / Phase 3), WhatsApp (Objective C / Phase 4), multi-business SaaS (Objective D / Phase 5) and external software integration (Objective E / Phase 6).
+- Independent Production KMS/HSM/key custody acceptance, verified email delivery, immutable external audit archive and restore drill.
+- Exact-head CI after the current Meta/customer-workflow merge and deployment/runtime smoke tests.
+
+**Verification state:** implementation is present in PR #18 source. Do not mark the Meta foundation, Phase 1, any objective, or Production readiness complete until the latest exact commit passes CI/CodeQL and the external prerequisites and deployment gates are verified.
+
+
+## 2026-12-10 security dependency checkpoint
+
+- MeBuMIP API now uses MongoDB Node.js driver ^7.10.0 through the coordinated workspace security upgrade. The pnpm lockfile resolves 7.10.0 and the high/critical dependency audit passed on the PR #18 feature branch.
+- The shared ERP/POS/Inventory contract package is a separate foundation; it does not yet activate MeBuMIP operational workflows or Meta provider integrations.
+- Full source CI and MongoDB replica-set validation passed on the latest integrated feature checkpoint. Recent Vercel preview builds are blocked by the team's build-rate-limit; no MeBuMIP Production deployment, Meta authorization, WhatsApp connection or live provider acceptance is claimed.
+- Phase 1 operational acceptance, Meta prerequisites, provider credentials, email delivery, production database, AWS KMS/STS and live webhook/OAuth validation remain outstanding.

@@ -15,7 +15,7 @@ const schema=z.object({
   "membership.suspend","membership.reactivate","membership.revoke","organization.deactivate","location.deactivate","policy.apply","feature_flag.set","break_glass.grant","tenant.activate","tenant.suspend","tenant.close"
  ]),
  targetType:z.string().min(2).max(80),targetId:z.string().min(1).max(200),
- payload:z.record(z.unknown()).default({}),reason:z.string().min(20).max(2000),
+ payload:z.record(z.string(),z.unknown()).default({}),reason:z.string().min(20).max(2000),
  requestedBy:z.string().min(1),correlationId:z.string().max(200).optional(),
  ttlSeconds:z.number().int().min(300).max(7*24*60*60).default(24*60*60)
 });

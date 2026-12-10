@@ -19,7 +19,9 @@ export async function ensureMeBuMIPIndexes(db: Db): Promise<void> {
     db.collection("auditArchiveReceipts").createIndex({ fromSequence: 1, toSequence: 1 }, { name: "audit_archive_sequence_range" }),
     db.collection("auditArchiveReceipts").createIndex({ archivedAt: -1 }, { name: "audit_archive_time_desc" }),
     db.collection("tenantInvitations").createIndex({ tokenHash: 1 }, { unique: true, name: "tenant_invitation_token_unique" }),
+    db.collection("tenantInvitations").createIndex({ pendingKey: 1 }, { unique: true, partialFilterExpression: { pendingKey: { $type: "string" } }, name: "tenant_invitation_pending_key_unique" }),
     db.collection("platformAdminInvitations").createIndex({ tokenHash: 1 }, { unique: true, name: "platform_admin_invitation_token_unique" }),
+    db.collection("platformAdminInvitations").createIndex({ pendingKey: 1 }, { unique: true, partialFilterExpression: { pendingKey: { $type: "string" } }, name: "platform_admin_invitation_pending_key_unique" }),
     db.collection("platformAdminInvitations").createIndex({ email: 1, expiresAt: 1 }, { name: "platform_admin_invitation_email_expiry" }),
     db.collection("platformAdminInvitations").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "platform_admin_invitation_expiry_ttl" }),
     db.collection("tenantInvitations").createIndex({ tenantId: 1, email: 1, expiresAt: 1 }, { name: "tenant_invitation_lookup" }),
@@ -29,5 +31,13 @@ export async function ensureMeBuMIPIndexes(db: Db): Promise<void> {
     db.collection("passwordRecoveries").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "password_recovery_expiry_ttl" }),
     db.collection("rateLimitCounters").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "rate_limit_expiry_ttl" }),
     db.collection("metaConnections").createIndex({ tenantId: 1, provider: 1, status: 1 }, { name: "meta_connection_tenant_provider_status" }),
+    db.collection("metaConnections").createIndex({ tenantId: 1, connectionId: 1 }, { unique: true, name: "meta_connection_tenant_id_unique" }),
+    db.collection("metaConnections").createIndex({ tenantId: 1, provider: 1, providerUserId: 1 }, { unique: true, partialFilterExpression: { status: "connected" }, name: "meta_connection_active_provider_user_unique" }),
+    db.collection("metaAssets").createIndex({ tenantId: 1, connectionId: 1, providerAssetId: 1 }, { unique: true, name: "meta_asset_tenant_connection_provider_id_unique" }),
+    db.collection("metaAssets").createIndex({ tenantId: 1, connectionId: 1, status: 1, name: 1 }, { name: "meta_asset_tenant_connection_status_name" }),
+    db.collection("metaOAuthStates").createIndex({ stateHash: 1 }, { unique: true, name: "meta_oauth_state_hash_unique" }),
+    db.collection("metaOAuthStates").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "meta_oauth_state_expiry_ttl" }),
+    db.collection("metaOAuthStates").createIndex({ tenantId: 1, userId: 1, sessionId: 1, expiresAt: 1 }, { name: "meta_oauth_state_session_lookup" }),
+    db.collection("tenantOnboarding").createIndex({ tenantId: 1 }, { unique: true, name: "tenant_onboarding_tenant_unique" }),
   ]);
 }

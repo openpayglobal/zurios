@@ -1,0 +1,7 @@
+# Require repository-owner review for application, infrastructure and policy changes.
+* @openpayglobal
+
+# Explicitly protect CI, security and deployment controls.
+.github/ @openpayglobal
+docs/security/ @openpayglobal
+docs/operations/ @openpayglobal

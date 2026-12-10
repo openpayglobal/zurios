@@ -9,7 +9,7 @@ export type BreakGlassGrantDocument={
 export const BREAK_GLASS_ALLOWED_PERMISSIONS=["platform.audit.read","platform.users.read","platform.sessions.read","platform.sessions.revoke","platform.memberships.read","platform.memberships.manage","platform.organizations.read","platform.locations.read","platform.configuration.read"] as const;
 const schema=z.object({
  tenantId:z.string().min(1),userId:z.string().min(1),permissionKeys:z.array(z.string().min(1).refine(v=>v!=="*"&&!v.includes("*"))).min(1).max(20),
- organizationIds:z.array(z.string().min(1)).default([]),locationIds:z.array(z.string().min(1)).default([]),
+ organizationIds:z.array(z.string().min(1)).max(50).default([]),locationIds:z.array(z.string().min(1)).max(100).default([]),
  reason:z.string().min(20).max(2000),requestedBy:z.string().min(1),approvedBy:z.string().min(1),
  durationMinutes:z.number().int().min(1).max(60)
 }).refine(d=>d.organizationIds.length>0||d.locationIds.length>0,{message:"Break-glass scope must include at least one organization or location"}).refine(d=>d.permissionKeys.every(permission=>BREAK_GLASS_ALLOWED_PERMISSIONS.includes(permission as typeof BREAK_GLASS_ALLOWED_PERMISSIONS[number])),{message:"Break-glass permission is not in the emergency allowlist"});
