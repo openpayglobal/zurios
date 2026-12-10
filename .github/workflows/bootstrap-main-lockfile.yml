@@ -1,3 +1,4 @@
+# Branch-scoped bootstrap for the canonical main-branch pnpm lockfile.
 name: Bootstrap main pnpm lockfile
 
 on:
