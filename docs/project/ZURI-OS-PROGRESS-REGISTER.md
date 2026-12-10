@@ -246,3 +246,21 @@ The current GitHub changed-file inventory reports 54 paths in PR #13 and 122 in 
 - PR #18 remains draft/unmerged. Eight PRs remain open (#8, #9, #10, #11, #13, #14, #15, #18); no merge or Production promotion was performed.
 
 **Still blocked:** Production Atlas replica-set and backups/PITR; removal of Atlas `0.0.0.0/0` only after safe egress is configured; AWS OIDC/STS/KMS envelope-encryption role and key; MAC's own control-plane bootstrap URI; live MAC-to-MeBuMIP OIDC/secret delivery; trusted email delivery; independent audit-key retention and restore acceptance; Meta portfolio/app credentials and approvals; browser E2E and deployed health checks. Phase 1 and Production readiness remain **In progress / Blocked**, not Complete.
+
+
+## 2026-12-10 verified implementation continuation
+
+- MongoDB Node.js driver security remediation: PR #20 merged into the PR #18 feature branch. All three workspaces now declare mongodb ^7.10.0; regenerated pnpm lockfile resolves 7.10.0. High/critical dependency audit, replica-set CI, lint, typecheck, tests and builds passed. No Production database URI was provisioned.
+- ABAC backfill: PR #21 merged into the PR #18 feature branch. Dry-run is the default; writes require ABAC_BACKFILL_APPLY=true. The planner derives user-scoped policies only from active memberships, active roles and active platform grants. Unit tests and rollout documentation added. Production backfill remains unexecuted.
+- Shared design system: PR #22 merged into the PR #18 feature branch. Added @zuri/design-system and integrated shared Card, Button, TextField, Badge, Alert and EmptyState primitives into the Zuri OS web shell. SSR component tests pass. This is a foundation, not an accessibility certification. Vercel preview builds were rate-limited.
+- ERP/POS/Inventory contract foundation: PR #23 merged into the PR #18 feature branch. Added @zuri/domain-contracts with 12 schema tests, safe-integer money/quantity constraints and BigInt arithmetic reconciliation. These are contracts only; operational workflows are not implemented or production-ready.
+- Exact full CI on branch head 5d8b096220541779e16f6caa2f7a48d2825da555 passed dependency audit, MongoDB replica-set startup, both OpenAPI validations, route drift, documentation mirror checks, lint, typecheck, tests and workspace build. CodeQL was cancelled during overlapping branch updates and must be confirmed on the latest stable head.
+- PRs #20–#23 are merged into PR #18's feature branch only. PR #18 remains draft/open/unmerged to integration and main. Vercel preview builds for the newer UI/domain changes remain blocked by build-rate-limit; no Production deployment or promotion is claimed.
+
+### Remaining acceptance gates
+- Run and review the ABAC backfill dry-run against the actual Production replica set; apply only with approved backup and audit evidence.
+- Complete 6A.6 threat model, independent security review, tenant-isolation acceptance, backup/restore drill, immutable audit archive and operational incident runbooks.
+- Complete visual regression and independent accessibility review of the shared design system.
+- Implement Inventory ledger/reservations, ERP purchasing and double-entry posting, then POS checkout/tenders/refunds/offline sync against these contracts.
+- Provision production Atlas, AWS KMS/STS, trusted email and Meta provider credentials; verify Vercel OIDC and MAC runtime secret delivery end-to-end.
+- Resolve public domain/SSO access policy, obtain successful Vercel previews for current commits, then perform Production smoke tests and release acceptance.
