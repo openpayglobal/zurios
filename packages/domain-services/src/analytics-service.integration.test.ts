@@ -23,12 +23,13 @@ test("Operational analytics is restricted to the selected tenant, organization a
    {tenantId:"tenant-b",organizationId:"org-a",employeeId:"employee-3",status:"active",createdAt:inPeriod}
   ]);
   await db.collection("payment_intents").insertOne({tenantId:"tenant-a",organizationId:"org-a",paymentId:"payment-1",status:"pending",createdAt:inPeriod});
-  const report=await getOperationalAnalytics(db,{tenantId:"tenant-a",organizationId:"org-a",from,to},new Set(["invoices","openInvoices","purchaseOrders","employees","activeEmployees","assets","activeAssets","openMaintenanceOrders","projects","activeProjects","crmAccounts","openOpportunities","pendingPayments","payrollRuns"]));
+  const allMetrics=new Set(["invoices","openInvoices","purchaseOrders","employees","activeEmployees","assets","activeAssets","openMaintenanceOrders","projects","activeProjects","crmAccounts","openOpportunities","pendingPayments","payrollRuns"]);
+  const report=await getOperationalAnalytics(db,{tenantId:"tenant-a",organizationId:"org-a",from,to},allMetrics);
   assert.equal(report.metrics.invoices,2);
   assert.equal(report.metrics.openInvoices,1);
   assert.equal(report.metrics.employees,2);
   assert.equal(report.metrics.activeEmployees,1);
   assert.equal(report.metrics.pendingPayments,1);
-  await assert.rejects(()=>getOperationalAnalytics(db,{tenantId:"tenant-a",organizationId:"org-a",from:to,to:from}));
+  await assert.rejects(()=>getOperationalAnalytics(db,{tenantId:"tenant-a",organizationId:"org-a",from:to,to:from},allMetrics));
  }finally{await db.dropDatabase();await client.close();}
 });
