@@ -48,7 +48,7 @@ test("tenant-scoped Inventory, ERP and POS commands commit with idempotency and 
 
   await reserveStock(db,{tenantId,idempotencyKey:"stock-reserve-release-001",reservationId:"reservation-release-001",orderId:"order-release-001",warehouseId:"warehouse-a",lines:[{sku:"SKU-1",quantityMilli:1000}],status:"reserved",expiresAt:new Date(Date.now()+60_000).toISOString()},actorId);
   await releaseReservation(db,tenantId,"reservation-release-001",actorId,"stock-release-001");
-  const releaseEvent=await db.collection("outbox_events").findOne({tenantId,aggregateType:"reservation",aggregateId:"reservation-release-001"});
+  const releaseEvent=await db.collection("outbox_events").findOne({tenantId,aggregateType:"reservation",aggregateId:"reservation-release-001",eventType:"inventory.stock.released"});
   assert.equal(releaseEvent?.eventType,"inventory.stock.released");
   const releasedReservation=await db.collection("inventory_reservations").findOne({tenantId,reservationId:"reservation-release-001"});
   assert.equal(releasedReservation?.status,"released");
@@ -62,7 +62,7 @@ test("tenant-scoped Inventory, ERP and POS commands commit with idempotency and 
   assert.deepEqual(expiryBatch,{examined:1,expired:1});
   const expiredReservation=await db.collection("inventory_reservations").findOne({tenantId,reservationId:"reservation-expiry-001"});
   assert.equal(expiredReservation?.status,"expired");
-  const expiryEvent=await db.collection("outbox_events").findOne({tenantId,aggregateType:"reservation",aggregateId:"reservation-expiry-001"});
+  const expiryEvent=await db.collection("outbox_events").findOne({tenantId,aggregateType:"reservation",aggregateId:"reservation-expiry-001",eventType:"inventory.stock.expired"});
   assert.equal(expiryEvent?.eventType,"inventory.stock.expired");
   balance=await db.collection<any>("inventory_stock_balances").findOne({tenantId,warehouseId:"warehouse-a",sku:"SKU-1"});
   assert.equal(balance.quantityReservedMilli,0);
