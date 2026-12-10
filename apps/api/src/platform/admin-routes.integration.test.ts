@@ -79,10 +79,10 @@ test("administration workspace enforces invitation, two-person approval and brea
   assert.equal(noTenantAllow.json().error,"ABAC_POLICY_NO_MATCHING_ALLOW");
   await db.collection("policies").insertMany(["operator-a","operator-b"].map(userId=>({tenantId:"tenant-a",policyId:"tenant-config-read-"+userId,key:"tenant-config-read-"+userId,effect:"allow",priority:0,subject:{userId},resource:{},actions:["platform.configuration.read"],conditions:{},status:"active"})));
 
-  const noPlatformAllow=await app.inject({method:"GET",url:"/platform/admin/approvals?status=pending",headers:{authorization:"Bearer "+operatorA}});
+  const noPlatformAllow=await app.inject({method:"GET",url:"/platform/admin/access-requests?status=pending",headers:{authorization:"Bearer "+operatorA}});
   assert.equal(noPlatformAllow.statusCode,403);
   assert.equal(noPlatformAllow.json().error,"ABAC_POLICY_NO_MATCHING_ALLOW");
-  await db.collection("policies").insertMany(["operator-a","operator-b"].map(userId=>({tenantId:"platform",policyId:"platform-approvals-read-"+userId,key:"platform-approvals-read-"+userId,effect:"allow",priority:0,subject:{userId},resource:{resourceType:"platform_admin"},actions:["platform.approvals.read"],conditions:{},status:"active"})));
+  await db.collection("policies").insertMany(["operator-a","operator-b"].map(userId=>({tenantId:"platform",policyId:"platform-tenants-read-"+userId,key:"platform-tenants-read-"+userId,effect:"allow",priority:0,subject:{userId},resource:{resourceType:"platform_admin"},actions:["platform.tenants.read"],conditions:{},status:"active"})));
 
   const overview=await app.inject({method:"GET",url:"/platform/admin/overview",headers:{authorization:"Bearer "+operatorA}});
   assert.equal(overview.statusCode,200);
