@@ -358,3 +358,18 @@ Repository tree: 237 tracked files at this checkpoint. Focused review included:
 - Vercel preview deployments for recent UI/domain changes are blocked by the team's build-rate-limit (retry reported after 24 hours). No quota bypass or billing change was made.
 - The Zuri OS production Atlas replica set, AWS KMS/STS secret delivery, email provider credentials, Meta app/provider approvals, public-domain/SSO decision and live Production runtime acceptance remain outstanding.
 - The ABAC backfill has not been applied to production. The domain contracts do not enable business workflows. No Production promotion or production readiness claim is made.
+
+
+
+
+### Inventory reservation boundary hardening — 10 December 2026
+
+- A further source audit found that `reserveStock` validated available quantity but did not independently verify that the tenant-scoped warehouse existed and was active. Stock movement commands already enforced active warehouse status, so the reservation command had a weaker boundary.
+- Added an active-warehouse lookup inside the reservation transaction, before any balance, stock-ledger, reservation, audit or outbox write. Missing or inactive warehouses now fail with `WAREHOUSE_NOT_ACTIVE`.
+- Added MongoDB replica-set regression coverage proving a reservation against a missing warehouse is rejected and leaves no reservation, ledger entry or stock-balance side effect.
+- Source commits: `5181065bf33d183ad120b53c5b19e0c422dd4921`, `1ff83943024313c1fac91be10c4f71e239e9817e`, `b0e878ef2eff841982f9a54728b48339fb2a895a`.
+- Exact-head Full CI run [48642171932](https://github.com/openpayglobal/zurios/actions/runs/48642171932) passed lint, typecheck, replica-set integration tests and full workspace build. CodeQL run [48642171946](https://github.com/openpayglobal/zurios/actions/runs/48642171946) passed. CodeQL triage run [48642171969](https://github.com/openpayglobal/zurios/actions/runs/48642171969) reported 95 findings, 94 covered by the verified global rate limiter, 1 narrowly documented high-entropy reset-token hash false positive and 0 actionable findings.
+- PR #26 remains draft and targets PR #18's feature branch. Its current head is 102 commits ahead and 12 commits behind that base; GitHub currently reports it mergeable, but the dependency branch still needs reconciliation after PR #18 is accepted. No merge or Production acceptance is claimed.
+- The previously observed Vercel Preview deployment quota response (HTTP 402 `api-deployments-free-per-day`) remains a deployment blocker; no new deployment was claimed in this checkpoint.
+
+**Status:** source fix and exact-head GitHub verification complete; dependency reconciliation and deployed/Production acceptance remain outstanding.
