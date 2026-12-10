@@ -29,7 +29,7 @@ export async function createMembership(db:Db,tenantId:string,actorId:string,inpu
   const actions=[...new Set(roles.flatMap(role=>role.permissionKeys??[]))].sort();
   if(actions.length)await upsertPolicy(db,tenantId,actorId,{
    key:"membership-role:"+doc.membershipId,effect:"allow",priority:0,
-   subject:{userId:d.userId},resource:{},actions,conditions:{}
+   subject:{userId:d.userId,membershipId:doc.membershipId},resource:{},actions,conditions:{}
   },session);
  }
  return doc;
