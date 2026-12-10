@@ -442,3 +442,11 @@ This entry supersedes earlier Phase 1 notes where customer onboarding and Meta O
 - Exact-head CI after the current Meta/customer-workflow merge and deployment/runtime smoke tests.
 
 **Verification state:** implementation is present in PR #18 source. Do not mark the Meta foundation, Phase 1, any objective, or Production readiness complete until the latest exact commit passes CI/CodeQL and the external prerequisites and deployment gates are verified.
+
+
+## 2026-12-10 security dependency checkpoint
+
+- MeBuMIP API now uses MongoDB Node.js driver ^7.10.0 through the coordinated workspace security upgrade. The pnpm lockfile resolves 7.10.0 and the high/critical dependency audit passed on the PR #18 feature branch.
+- The shared ERP/POS/Inventory contract package is a separate foundation; it does not yet activate MeBuMIP operational workflows or Meta provider integrations.
+- Full source CI and MongoDB replica-set validation passed on the latest integrated feature checkpoint. Recent Vercel preview builds are blocked by the team's build-rate-limit; no MeBuMIP Production deployment, Meta authorization, WhatsApp connection or live provider acceptance is claimed.
+- Phase 1 operational acceptance, Meta prerequisites, provider credentials, email delivery, production database, AWS KMS/STS and live webhook/OAuth validation remain outstanding.
