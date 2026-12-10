@@ -2,9 +2,9 @@ name: CodeQL alert triage report
 
 on:
   push:
-    branches: [feat/mac-secrets-user-workflow-v2]
+    branches: [feat/mac-secrets-user-workflow-v2, feat/domain-services-v2-current-platform]
   pull_request:
-    branches: [integration/pr13-pr14-security-reconciliation]
+    branches: [integration/pr13-pr14-security-reconciliation, feat/mac-secrets-user-workflow-v2]
 
 permissions:
   contents: read
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   report:
-    if: github.event_name == 'push' || github.event.pull_request.head.ref == 'feat/mac-secrets-user-workflow-v2'
+    if: github.event_name == 'push' || github.event.pull_request.head.ref == 'feat/mac-secrets-user-workflow-v2' || github.event.pull_request.head.ref == 'feat/domain-services-v2-current-platform'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
