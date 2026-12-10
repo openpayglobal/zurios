@@ -328,6 +328,6 @@ The connected Atlas and Vercel inventory was inspected read-only. The detailed, 
 - Corrected stock release outbox event semantics and added release/expiry contract event types.
 - Added bounded, tenant-scoped expiry settlement that atomically releases due reservations and restores available stock; added replica-set regression coverage.
 - Exact-head CI 48674290783 passed lint, typecheck, tests and build. CodeQL 48674290821 passed. Security triage 48674290753 reported zero actionable findings. Lockfile migration verification 48674290761 passed.
-- Automatic scheduler invocation for the expiry batch remains outstanding. PR #26 is still draft, 112 commits ahead / 12 behind PR #18's base. Dependency reconciliation and current-source Preview acceptance remain blockers.
+- Automatic scheduler invocation for the expiry batch remains outstanding. PR #26 is still draft and remains 12 commits behind PR #18's base (the branches are diverged). Dependency reconciliation and current-source Preview acceptance remain blockers.
 
 **Status:** Inventory release and expiry source acceptance verified; automated expiry operations and Production readiness remain in progress.
