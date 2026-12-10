@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, develop, "feature/**", "feat/mac-runtime-config-vercel-oidc", "feat/mac-secrets-user-workflow", "feat/mac-secrets-user-workflow-v2"]
   pull_request:
-    branches: [main, develop, integration/pr13-pr14-security-reconciliation]
+    branches: [main, develop, integration/pr13-pr14-security-reconciliation, feat/mac-secrets-user-workflow-v2]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
