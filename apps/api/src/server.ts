@@ -9,6 +9,7 @@ import { getMongoDatabase, connectMongo, closeMongo } from "./db/mongo.js";
 import { authRoutes } from "./platform/auth-routes.js";
 import { platformRoutes } from "./platform/platform-routes.js";
 import { adminRoutes } from "./platform/admin-routes.js";
+import { domainRoutes } from "./platform/domain-routes.js";
 import { readPlatformRuntimeConfig, toPublicRuntimeConfig } from "./platform/runtime-config-store.js";
 import { isMacSecretVaultConfigured,readMacSecretsForService } from "./platform/secret-vault.js";
 import { writeAuditEvent } from "./platform/audit.js";
@@ -293,6 +294,7 @@ app.get("/v1/platform/internal/runtime-config", internalRuntimeConfigHandler);
 await app.register(authRoutes(db, authConfig));
 await app.register(platformRoutes(db, authConfig), { prefix: "/v1" });
 await app.register(adminRoutes(db, authConfig), { prefix: "/v1" });
+await app.register(domainRoutes(db, authConfig), { prefix: "/v1" });
 await app.register(platformRoutes(db, authConfig));
 await app.register(adminRoutes(db, authConfig));
 
