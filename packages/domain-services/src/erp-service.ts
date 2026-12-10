@@ -1,4 +1,4 @@
-import type {Db} from "mongodb";
+import type {ClientSession,Db} from "mongodb";
 import {appendOutboxEvent,runIdempotentMutation} from "@zuri/core-platform";
 import {auditDomainMutation} from "./audit.js";
 import {AccountSchema,FiscalPeriodSchema,InvoiceSchema,JournalEntrySchema,PurchaseOrderSchema} from "@zuri/domain-contracts";
@@ -59,21 +59,37 @@ export async function postJournalEntry(db:Db,input:unknown,actorId:string){
   return {statusCode:201,body:{entryNumber:entry.entryNumber,status:"posted"}};
  });
 }
-export async function allocateInvoicePayment(db:Db,input:{tenantId:string;actorId:string;key:string;paymentId:string;invoiceId:string;amountMinor:number;currency:string}){
- const d=input;
+type InvoicePaymentInput={tenantId:string;actorId:string;paymentId:string;invoiceId:string;amountMinor:number;currency:string};
+
+export async function allocateInvoicePaymentInSession(db:Db,session:ClientSession,d:InvoicePaymentInput){
  if(!Number.isSafeInteger(d.amountMinor)||d.amountMinor<=0)throw new Error("INVALID_PAYMENT_AMOUNT");
- return runIdempotentMutation(db,{tenantId:d.tenantId,actorId:d.actorId,operation:"erp.invoice.payment.allocate",key:d.key,request:{paymentId:d.paymentId,invoiceId:d.invoiceId,amountMinor:d.amountMinor,currency:d.currency}},async session=>{
-  const invoice=await db.collection<any>("erp_invoices").findOne({tenantId:d.tenantId,invoiceId:d.invoiceId},{session});
-  if(!invoice||invoice.status==="void"||invoice.status==="draft")throw new Error("INVOICE_NOT_PAYABLE");
-  if(invoice.currency!==d.currency)throw new Error("PAYMENT_CURRENCY_MISMATCH");
-  const paid=invoice.paidMinor??0;
-  if(paid+d.amountMinor>invoice.totalMinor)throw new Error("PAYMENT_EXCEEDS_INVOICE_BALANCE");
-  const now=new Date(),nextPaid=paid+d.amountMinor,status=nextPaid===invoice.totalMinor?"paid":"partially_paid";
-  await db.collection("erp_payment_allocations").insertOne({tenantId:d.tenantId,paymentId:d.paymentId,invoiceId:d.invoiceId,amountMinor:d.amountMinor,currency:d.currency,allocatedAt:now,createdBy:d.actorId},{session});
-  const update=await db.collection("erp_invoices").updateOne({tenantId:d.tenantId,invoiceId:d.invoiceId,paidMinor:paid},{$set:{paidMinor:nextPaid,status,updatedAt:now}},{session});
-  if(update.matchedCount!==1)throw new Error("INVOICE_PAYMENT_CONCURRENT_MODIFICATION");
-  await auditDomainMutation(db,session,d.tenantId,d.actorId,"erp.invoice.payment_allocated","erp_payment_allocation",d.paymentId,{invoiceId:d.invoiceId,amountMinor:d.amountMinor,currency:d.currency});
-  await appendOutboxEvent(db,session,{tenantId:d.tenantId,eventType:"erp.invoice.payment_allocated",aggregateType:"invoice",aggregateId:d.invoiceId,payload:{paymentId:d.paymentId,invoiceId:d.invoiceId,amountMinor:d.amountMinor,currency:d.currency,paidMinor:nextPaid,status}});
-  return {statusCode:201,body:{invoiceId:d.invoiceId,paidMinor:nextPaid,status}};
- });
+ const invoice=await db.collection<any>("erp_invoices").findOne({tenantId:d.tenantId,invoiceId:d.invoiceId},{session});
+ if(!invoice||invoice.status==="void"||invoice.status==="draft")throw new Error("INVOICE_NOT_PAYABLE");
+ if(invoice.currency!==d.currency)throw new Error("PAYMENT_CURRENCY_MISMATCH");
+ const paid=invoice.paidMinor??0,pending=invoice.paymentPendingMinor??0;
+ if(pending<d.amountMinor)throw new Error("PAYMENT_RESERVATION_NOT_FOUND");
+ if(paid+d.amountMinor>invoice.totalMinor)throw new Error("PAYMENT_EXCEEDS_INVOICE_BALANCE");
+ const now=new Date(),nextPaid=paid+d.amountMinor,nextPending=pending-d.amountMinor,status=nextPaid===invoice.totalMinor?"paid":"partially_paid";
+ await db.collection("erp_payment_allocations").insertOne({tenantId:d.tenantId,paymentId:d.paymentId,invoiceId:d.invoiceId,amountMinor:d.amountMinor,currency:d.currency,allocatedAt:now,createdBy:d.actorId},{session});
+ const update=await db.collection("erp_invoices").updateOne({tenantId:d.tenantId,invoiceId:d.invoiceId,paidMinor:paid,paymentPendingMinor:pending},{$set:{paidMinor:nextPaid,paymentPendingMinor:nextPending,status,updatedAt:now}},{session});
+ if(update.matchedCount!==1)throw new Error("INVOICE_PAYMENT_CONCURRENT_MODIFICATION");
+ await auditDomainMutation(db,session,d.tenantId,d.actorId,"erp.invoice.payment_allocated","erp_payment_allocation",d.paymentId,{invoiceId:d.invoiceId,amountMinor:d.amountMinor,currency:d.currency});
+ await appendOutboxEvent(db,session,{tenantId:d.tenantId,eventType:"erp.invoice.payment_allocated",aggregateType:"invoice",aggregateId:d.invoiceId,payload:{paymentId:d.paymentId,invoiceId:d.invoiceId,amountMinor:d.amountMinor,currency:d.currency,paidMinor:nextPaid,paymentPendingMinor:nextPending,status}});
+ return {statusCode:201,body:{invoiceId:d.invoiceId,paidMinor:nextPaid,paymentPendingMinor:nextPending,status}};
+}
+
+export async function releaseInvoicePaymentReservationInSession(db:Db,session:ClientSession,d:InvoicePaymentInput){
+ if(!Number.isSafeInteger(d.amountMinor)||d.amountMinor<=0)throw new Error("INVALID_PAYMENT_AMOUNT");
+ const update=await db.collection("erp_invoices").updateOne({
+  tenantId:d.tenantId,invoiceId:d.invoiceId,currency:d.currency,
+  $expr:{$gte:[{$ifNull:["$paymentPendingMinor",0]},d.amountMinor]}
+ },{$inc:{paymentPendingMinor:-d.amountMinor},$set:{updatedAt:new Date()}},{session});
+ if(update.matchedCount!==1)throw new Error("PAYMENT_RESERVATION_NOT_FOUND");
+ await auditDomainMutation(db,session,d.tenantId,d.actorId,"erp.invoice.payment_reservation_released","erp_invoice",d.invoiceId,{paymentId:d.paymentId,amountMinor:d.amountMinor,currency:d.currency});
+ await appendOutboxEvent(db,session,{tenantId:d.tenantId,eventType:"erp.invoice.payment_reservation_released",aggregateType:"invoice",aggregateId:d.invoiceId,payload:{paymentId:d.paymentId,invoiceId:d.invoiceId,amountMinor:d.amountMinor,currency:d.currency}});
+}
+
+export async function allocateInvoicePayment(db:Db,input:InvoicePaymentInput&{key:string}){
+ const d=input;
+ return runIdempotentMutation(db,{tenantId:d.tenantId,actorId:d.actorId,operation:"erp.invoice.payment.allocate",key:d.key,request:{paymentId:d.paymentId,invoiceId:d.invoiceId,amountMinor:d.amountMinor,currency:d.currency}},async session=>allocateInvoicePaymentInSession(db,session,d));
 }
