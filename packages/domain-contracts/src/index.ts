@@ -577,7 +577,7 @@ export type WorkflowDefinition=z.infer<typeof WorkflowDefinitionSchema>;
 
 export const WorkflowRunStartSchema=z.object({
  tenantId:z.string().min(1),organizationId:z.string().min(1),runId:z.string().min(1),workflowId:z.string().min(1),
- context:z.record(z.unknown()).default({})
+ context:z.record(z.string(),z.unknown()).default({})
 });
 export type WorkflowRunStart=z.infer<typeof WorkflowRunStartSchema>;
 
