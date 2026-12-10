@@ -310,3 +310,11 @@ Repository tree: 237 tracked files at this checkpoint. Focused review included:
 6. Keep Meta objectives A–E gated on real portfolio/app credentials, App Review, permissions, webhook verification and provider acceptance.
 
 **Status:** rolling source and infrastructure audit only. CodeQL passed; current Full CI is blocked by a critical dependency advisory; production deployment/runtime acceptance remains incomplete.
+
+
+### Vercel API build investigation — 10 December 2026
+
+- Inspected the failed latest `zurios-api` Preview deployment for commit `29ea690e07618ac3d0b9eae13a9ee53668a8e228`. The deployment log identifies the immediate build failure: Vercel's outer build command used Corepack/pnpm 11.28.13, but the `@zuri/api` package build script spawned a nested bare `pnpm` command that resolved to Vercel's pnpm 11.22.0. The nested command rejected the repository's pinned `packageManager: pnpm@11.28.13`.
+- Corrected `apps/api/package.json` build script to invoke `corepack pnpm --filter @zuri/core-platform build` explicitly, preserving the repository's pinned package-manager version. A repository-wide scan of all six workspace `package.json` files found no other nested `pnpm` invocations in package scripts.
+- Fix commit: `bfa7b64e05c0551c29178634433c53930a59a606`. A fresh `zurios-api` Preview deployment was created for this exact commit: `dpl_6B6CZHjRKyGL29ySurBpfnJMCZa1`. At the time of this audit update, the deployment was still BUILDING and the CI/CodeQL runs were still in progress; no successful build is claimed yet.
+- The independent critical MongoDB driver advisory remains unresolved. This build-script correction does not change package versions or the lockfile and does not fix the audit failure.
