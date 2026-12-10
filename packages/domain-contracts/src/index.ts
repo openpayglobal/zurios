@@ -1,17 +1,22 @@
 import {z} from "zod";
 
+const nonNegativeInteger=z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const positiveInteger=z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const milliAmount=(quantityMilli:number,unitPriceMinor:number)=>(BigInt(quantityMilli)*BigInt(unitPriceMinor)+500n)/1000n;
+const basisPointAmount=(amountMinor:bigint,rateBps:number)=>(amountMinor*BigInt(rateBps)+5000n)/10000n;
+
 export const TenantCommandEnvelopeSchema=z.object({
  tenantId:z.string().min(1).max(128),
  idempotencyKey:z.string().min(8).max(200),
  correlationId:z.string().min(1).max(128),
- expectedVersion:z.number().int().nonnegative().optional(),
+ expectedVersion:nonNegativeInteger.optional(),
  issuedAt:z.string().datetime()
 });
 export type TenantCommandEnvelope=z.infer<typeof TenantCommandEnvelopeSchema>;
 
 export const MoneySchema=z.object({
  currency:z.string().regex(/^[A-Z]{3}$/),
- amountMinor:z.number().int().nonnegative()
+ amountMinor:nonNegativeInteger
 });
 export type Money=z.infer<typeof MoneySchema>;
 
@@ -19,10 +24,10 @@ export const DomainEventEnvelopeSchema=z.object({
  eventId:z.string().min(1),
  tenantId:z.string().min(1),
  eventType:z.string().min(3),
- schemaVersion:z.number().int().positive(),
+ schemaVersion:positiveInteger,
  occurredAt:z.string().datetime(),
  correlationId:z.string().min(1),
- idempotencyKey:z.string().min(8),
+ idempotencyKey:z.string().min(8).max(200),
  payload:z.unknown()
 });
 export type DomainEventEnvelope=z.infer<typeof DomainEventEnvelopeSchema>;
@@ -40,8 +45,8 @@ export type Account=z.infer<typeof AccountSchema>;
 
 export const JournalLineSchema=z.object({
  accountCode:z.string().min(1).max(32),
- debitMinor:z.number().int().nonnegative(),
- creditMinor:z.number().int().nonnegative(),
+ debitMinor:nonNegativeInteger,
+ creditMinor:nonNegativeInteger,
  currency:z.string().regex(/^[A-Z]{3}$/),
  memo:z.string().max(500).optional()
 }).refine(line=>(line.debitMinor>0)!==(line.creditMinor>0),{
@@ -62,9 +67,9 @@ export const JournalEntrySchema=z.object({
  postedAt:z.string().datetime().optional(),
  reversalOfEntryId:z.string().min(1).optional()
 }).superRefine((entry,ctx)=>{
- const debit=entry.lines.reduce((sum,line)=>sum+line.debitMinor,0);
- const credit=entry.lines.reduce((sum,line)=>sum+line.creditMinor,0);
- if(debit<=0||debit!==credit)ctx.addIssue({code:z.ZodIssueCode.custom,path:["lines"],message:"Journal debits and credits must balance to a positive amount"});
+ const debit=entry.lines.reduce((sum,line)=>sum+BigInt(line.debitMinor),0n);
+ const credit=entry.lines.reduce((sum,line)=>sum+BigInt(line.creditMinor),0n);
+ if(debit<=0n||debit!==credit)ctx.addIssue({code:z.ZodIssueCode.custom,path:["lines"],message:"Journal debits and credits must balance to a positive amount"});
  if(entry.lines.some(line=>line.currency!==entry.currency))ctx.addIssue({code:z.ZodIssueCode.custom,path:["currency"],message:"All journal lines must use the entry currency"});
  if(entry.status==="posted"&&!entry.postedAt)ctx.addIssue({code:z.ZodIssueCode.custom,path:["postedAt"],message:"Posted journal entries require a posting timestamp"});
  if(entry.status==="reversed"&&!entry.reversalOfEntryId)ctx.addIssue({code:z.ZodIssueCode.custom,path:["reversalOfEntryId"],message:"Reversed entries must reference the original entry"});
@@ -74,8 +79,8 @@ export type JournalEntry=z.infer<typeof JournalEntrySchema>;
 export const PurchaseOrderLineSchema=z.object({
  sku:z.string().min(1).max(100),
  description:z.string().min(1).max(250),
- quantityMilli:z.number().int().positive(),
- unitPriceMinor:z.number().int().nonnegative(),
+ quantityMilli:positiveInteger,
+ unitPriceMinor:nonNegativeInteger,
  taxRateBps:z.number().int().min(0).max(10000)
 });
 export const PurchaseOrderSchema=z.object({
@@ -88,25 +93,30 @@ export const PurchaseOrderSchema=z.object({
  orderedAt:z.string().datetime(),
  expectedAt:z.string().datetime().optional(),
  lines:z.array(PurchaseOrderLineSchema).min(1),
- totalMinor:z.number().int().positive(),
+ totalMinor:positiveInteger,
  status:z.enum(["draft","submitted","approved","partially_received","received","cancelled"])
-}).refine(order=>!order.expectedAt||order.expectedAt>=order.orderedAt,{
- message:"Expected delivery cannot precede order creation",path:["expectedAt"]
+}).superRefine((order,ctx)=>{
+ if(order.expectedAt&&order.expectedAt<order.orderedAt)ctx.addIssue({code:z.ZodIssueCode.custom,path:["expectedAt"],message:"Expected delivery cannot precede order creation"});
+ const total=order.lines.reduce((sum,line)=>{
+  const gross=milliAmount(line.quantityMilli,line.unitPriceMinor);
+  return sum+gross+basisPointAmount(gross,line.taxRateBps);
+ },0n);
+ if(total!==BigInt(order.totalMinor))ctx.addIssue({code:z.ZodIssueCode.custom,path:["totalMinor"],message:"Purchase order total must reconcile to its lines and tax"});
 });
 export type PurchaseOrder=z.infer<typeof PurchaseOrderSchema>;
 
 export const PosSaleLineSchema=z.object({
  sku:z.string().min(1).max(100),
  description:z.string().min(1).max(250),
- quantityMilli:z.number().int().positive(),
- unitPriceMinor:z.number().int().nonnegative(),
- discountMinor:z.number().int().nonnegative().default(0),
+ quantityMilli:positiveInteger,
+ unitPriceMinor:nonNegativeInteger,
+ discountMinor:nonNegativeInteger.default(0),
  taxRateBps:z.number().int().min(0).max(10000)
 });
 export const PosTenderSchema=z.object({
  tenderId:z.string().min(1),
  method:z.enum(["cash","card","mobile_money","store_credit","voucher"]),
- amountMinor:z.number().int().positive(),
+ amountMinor:positiveInteger,
  currency:z.string().regex(/^[A-Z]{3}$/),
  status:z.enum(["pending","authorized","captured","failed","refunded"]),
  providerReference:z.string().max(200).optional()
@@ -119,24 +129,25 @@ export const PosSaleSchema=z.object({
  cashierId:z.string().min(1),
  currency:z.string().regex(/^[A-Z]{3}$/),
  lines:z.array(PosSaleLineSchema).min(1),
- subtotalMinor:z.number().int().nonnegative(),
- taxMinor:z.number().int().nonnegative(),
- totalMinor:z.number().int().positive(),
+ subtotalMinor:nonNegativeInteger,
+ taxMinor:nonNegativeInteger,
+ totalMinor:positiveInteger,
  tenders:z.array(PosTenderSchema).default([]),
  status:z.enum(["open","held","completed","voided","refunded"]),
  completedAt:z.string().datetime().optional()
 }).superRefine((sale,ctx)=>{
- let subtotal=0,tax=0;
+ let subtotal=0n,tax=0n;
  for(const [index,line] of sale.lines.entries()){
-  const gross=Math.round(line.quantityMilli*line.unitPriceMinor/1000);
-  if(line.discountMinor>gross)ctx.addIssue({code:z.ZodIssueCode.custom,path:["lines",index,"discountMinor"],message:"Discount cannot exceed the line gross"});
-  const net=Math.max(0,gross-line.discountMinor);
+  const gross=milliAmount(line.quantityMilli,line.unitPriceMinor);
+  const discount=BigInt(line.discountMinor);
+  if(discount>gross)ctx.addIssue({code:z.ZodIssueCode.custom,path:["lines",index,"discountMinor"],message:"Discount cannot exceed the line gross"});
+  const net=discount>gross?0n:gross-discount;
   subtotal+=net;
-  tax+=Math.round(net*line.taxRateBps/10000);
+  tax+=basisPointAmount(net,line.taxRateBps);
  }
- if(subtotal!==sale.subtotalMinor)ctx.addIssue({code:z.ZodIssueCode.custom,path:["subtotalMinor"],message:"Sale subtotal does not match its lines"});
- if(tax!==sale.taxMinor)ctx.addIssue({code:z.ZodIssueCode.custom,path:["taxMinor"],message:"Sale tax does not match its lines"});
- if(subtotal+tax!==sale.totalMinor)ctx.addIssue({code:z.ZodIssueCode.custom,path:["totalMinor"],message:"Sale total must equal subtotal plus tax"});
+ if(subtotal!==BigInt(sale.subtotalMinor))ctx.addIssue({code:z.ZodIssueCode.custom,path:["subtotalMinor"],message:"Sale subtotal does not match its lines"});
+ if(tax!==BigInt(sale.taxMinor))ctx.addIssue({code:z.ZodIssueCode.custom,path:["taxMinor"],message:"Sale tax does not match its lines"});
+ if(subtotal+tax!==BigInt(sale.totalMinor))ctx.addIssue({code:z.ZodIssueCode.custom,path:["totalMinor"],message:"Sale total must equal subtotal plus tax"});
  if(sale.tenders.some(tender=>tender.currency!==sale.currency))ctx.addIssue({code:z.ZodIssueCode.custom,path:["tenders"],message:"Tender currency must match sale currency"});
  if(sale.status==="completed"){
   const captured=sale.tenders.filter(tender=>tender.status==="captured").reduce((sum,tender)=>sum+tender.amountMinor,0);
@@ -164,8 +175,8 @@ export const StockMovementSchema=z.object({
  sku:z.string().min(1).max(100),
  warehouseId:z.string().min(1),
  destinationWarehouseId:z.string().min(1).optional(),
- quantityMilli:z.number().int().positive(),
- unitCostMinor:z.number().int().nonnegative().optional(),
+ quantityMilli:positiveInteger,
+ unitCostMinor:nonNegativeInteger.optional(),
  currency:z.string().regex(/^[A-Z]{3}$/).optional(),
  referenceType:z.string().min(1),
  referenceId:z.string().min(1),
@@ -189,7 +200,7 @@ export const StockReservationSchema=z.object({
  reservationId:z.string().min(1),
  orderId:z.string().min(1),
  warehouseId:z.string().min(1),
- lines:z.array(z.object({sku:z.string().min(1),quantityMilli:z.number().int().positive()})).min(1),
+ lines:z.array(z.object({sku:z.string().min(1),quantityMilli:positiveInteger})).min(1),
  status:z.enum(["reserved","committed","released","expired"]),
  expiresAt:z.string().datetime()
 });
@@ -206,8 +217,8 @@ export const FiscalPeriodSchema=z.object({
 export type FiscalPeriod=z.infer<typeof FiscalPeriodSchema>;
 
 export const InvoiceLineSchema=z.object({
- description:z.string().min(1).max(250),quantityMilli:z.number().int().positive(),
- unitPriceMinor:z.number().int().nonnegative(),discountMinor:z.number().int().nonnegative().default(0),
+ description:z.string().min(1).max(250),quantityMilli:positiveInteger,
+ unitPriceMinor:nonNegativeInteger,discountMinor:nonNegativeInteger.default(0),
  taxRateBps:z.number().int().min(0).max(10000)
 });
 export const InvoiceSchema=z.object({
@@ -215,8 +226,8 @@ export const InvoiceSchema=z.object({
  invoiceId:z.string().min(1),invoiceNumber:z.string().min(1).max(64),
  invoiceType:z.enum(["sales","purchase"]),partyId:z.string().min(1),
  currency:z.string().regex(/^[A-Z]{3}$/),issuedAt:z.string().datetime(),dueAt:z.string().datetime(),
- lines:z.array(InvoiceLineSchema).min(1),subtotalMinor:z.number().int().nonnegative(),
- taxMinor:z.number().int().nonnegative(),totalMinor:z.number().int().positive(),
+ lines:z.array(InvoiceLineSchema).min(1),subtotalMinor:nonNegativeInteger,
+ taxMinor:nonNegativeInteger,totalMinor:positiveInteger,
  status:z.enum(["draft","issued","partially_paid","paid","void"])
 }).superRefine((invoice,ctx)=>{
  let subtotal=0,tax=0;
@@ -235,7 +246,7 @@ export type Invoice=z.infer<typeof InvoiceSchema>;
 export const PaymentAllocationSchema=z.object({
  tenantId:z.string().min(1),idempotencyKey:z.string().min(8).max(200),
  paymentId:z.string().min(1),invoiceId:z.string().min(1),
- amountMinor:z.number().int().positive(),currency:z.string().regex(/^[A-Z]{3}$/),
+ amountMinor:positiveInteger,currency:z.string().regex(/^[A-Z]{3}$/),
  allocatedAt:z.string().datetime()
 });
 export type PaymentAllocation=z.infer<typeof PaymentAllocationSchema>;
@@ -250,9 +261,9 @@ export type PosTerminal=z.infer<typeof PosTerminalSchema>;
 export const CashierShiftSchema=z.object({
  tenantId:z.string().min(1),shiftId:z.string().min(1),terminalId:z.string().min(1),
  cashierId:z.string().min(1),currency:z.string().regex(/^[A-Z]{3}$/),
- openedAt:z.string().datetime(),openingFloatMinor:z.number().int().nonnegative(),
- status:z.enum(["open","closed"]),expectedCashMinor:z.number().int().nonnegative().optional(),
- closingCountedMinor:z.number().int().nonnegative().optional(),closedAt:z.string().datetime().optional()
+ openedAt:z.string().datetime(),openingFloatMinor:nonNegativeInteger,
+ status:z.enum(["open","closed"]),expectedCashMinor:nonNegativeInteger.optional(),
+ closingCountedMinor:nonNegativeInteger.optional(),closedAt:z.string().datetime().optional()
 }).superRefine((shift,ctx)=>{
  if(shift.status==="closed"&&(shift.expectedCashMinor===undefined||shift.closingCountedMinor===undefined||!shift.closedAt)){
   ctx.addIssue({code:z.ZodIssueCode.custom,path:["closedAt"],message:"Closed shifts require expected cash, counted cash and a close timestamp"});
@@ -266,7 +277,7 @@ export type CashierShift=z.infer<typeof CashierShiftSchema>;
 export const PosRefundSchema=z.object({
  tenantId:z.string().min(1),idempotencyKey:z.string().min(8).max(200),
  refundId:z.string().min(1),saleId:z.string().min(1),
- originalSaleTotalMinor:z.number().int().positive(),amountMinor:z.number().int().positive(),
+ originalSaleTotalMinor:positiveInteger,amountMinor:positiveInteger,
  currency:z.string().regex(/^[A-Z]{3}$/),reason:z.string().min(3).max(500),
  status:z.enum(["pending","completed","rejected"]),completedAt:z.string().datetime().optional()
 }).superRefine((refund,ctx)=>{
@@ -277,8 +288,8 @@ export type PosRefund=z.infer<typeof PosRefundSchema>;
 
 export const StockBalanceSchema=z.object({
  tenantId:z.string().min(1),warehouseId:z.string().min(1),sku:z.string().min(1),
- quantityOnHandMilli:z.number().int().nonnegative(),quantityReservedMilli:z.number().int().nonnegative(),
- quantityAvailableMilli:z.number().int().nonnegative(),version:z.number().int().nonnegative()
+ quantityOnHandMilli:nonNegativeInteger,quantityReservedMilli:nonNegativeInteger,
+ quantityAvailableMilli:nonNegativeInteger,version:nonNegativeInteger
 }).superRefine((balance,ctx)=>{
  if(balance.quantityReservedMilli>balance.quantityOnHandMilli)ctx.addIssue({code:z.ZodIssueCode.custom,path:["quantityReservedMilli"],message:"Reserved quantity cannot exceed on-hand quantity"});
  if(balance.quantityAvailableMilli!==balance.quantityOnHandMilli-balance.quantityReservedMilli)ctx.addIssue({code:z.ZodIssueCode.custom,path:["quantityAvailableMilli"],message:"Available stock must equal on-hand less reserved"});
@@ -288,17 +299,17 @@ export type StockBalance=z.infer<typeof StockBalanceSchema>;
 export const InventoryValuationSchema=z.object({
  tenantId:z.string().min(1),warehouseId:z.string().min(1),sku:z.string().min(1),
  costingMethod:z.enum(["fifo","weighted_average","standard"]),
- quantityMilli:z.number().int().nonnegative(),unitCostMinor:z.number().int().nonnegative(),
- totalValueMinor:z.number().int().nonnegative(),currency:z.string().regex(/^[A-Z]{3}$/)
-}).refine(value=>value.totalValueMinor===Math.round(value.quantityMilli*value.unitCostMinor/1000),{
+ quantityMilli:nonNegativeInteger,unitCostMinor:nonNegativeInteger,
+ totalValueMinor:nonNegativeInteger,currency:z.string().regex(/^[A-Z]{3}$/)
+}).refine(value=>BigInt(value.totalValueMinor)===milliAmount(value.quantityMilli,value.unitCostMinor),{
  message:"Inventory value must reconcile to quantity and unit cost",path:["totalValueMinor"]
 });
 export type InventoryValuation=z.infer<typeof InventoryValuationSchema>;
 
 export const ReorderPolicySchema=z.object({
  tenantId:z.string().min(1),warehouseId:z.string().min(1),sku:z.string().min(1),
- minimumQuantityMilli:z.number().int().nonnegative(),reorderQuantityMilli:z.number().int().positive(),
- maximumQuantityMilli:z.number().int().positive(),leadTimeDays:z.number().int().nonnegative()
+ minimumQuantityMilli:nonNegativeInteger,reorderQuantityMilli:positiveInteger,
+ maximumQuantityMilli:positiveInteger,leadTimeDays:nonNegativeInteger
 }).refine(policy=>policy.minimumQuantityMilli<=policy.reorderQuantityMilli&&policy.reorderQuantityMilli<=policy.maximumQuantityMilli,{
  message:"Reorder quantity must be between minimum and maximum levels",path:["reorderQuantityMilli"]
 });
