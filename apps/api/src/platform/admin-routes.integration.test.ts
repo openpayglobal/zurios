@@ -63,6 +63,11 @@ test("administration workspace enforces invitation, two-person approval and brea
    {grantId:"operator-grant-a",userId:"operator-a",permissionKeys:["platform.tenants.read","platform.tenants.provision","platform.tenants.lifecycle.request","platform.tenants.lifecycle.approve","platform.approvals.read","platform.approvals.approve"],status:"active",validFrom:now,createdAt:now,updatedAt:now,createdBy:"test",reason:"Integration test platform operator grant."},
    {grantId:"operator-grant-b",userId:"operator-b",permissionKeys:["platform.tenants.read","platform.tenants.provision","platform.tenants.lifecycle.request","platform.tenants.lifecycle.approve","platform.approvals.read","platform.approvals.approve"],status:"active",validFrom:now,createdAt:now,updatedAt:now,createdBy:"test",reason:"Integration test platform operator grant."}
   ]);
+  const tenantAllowPolicies=permissionKeys.flatMap((action,index)=>["operator-a","operator-b"].filter(userId=>action!=="platform.configuration.read").map(userId=>({tenantId:"tenant-a",policyId:"tenant-"+userId+"-"+index,key:"tenant-"+userId+"-"+index,effect:"allow",priority:0,subject:{userId},resource:{},actions:[action],conditions:{},status:"active"})));
+  tenantAllowPolicies.push({tenantId:"tenant-a",policyId:"emergency-route",key:"emergency-route",effect:"allow",priority:0,subject:{userId:"emergency-user"},resource:{},actions:["platform.sessions.revoke"],conditions:{},status:"active"});
+  const platformPermissions=["platform.tenants.read","platform.tenants.provision","platform.tenants.lifecycle.request","platform.tenants.lifecycle.approve","platform.approvals.read","platform.approvals.approve"];
+  const platformAllowPolicies=platformPermissions.flatMap((action,index)=>["operator-a","operator-b"].filter(userId=>action!=="platform.approvals.read").map(userId=>({tenantId:"platform",policyId:"platform-"+userId+"-"+index,key:"platform-"+userId+"-"+index,effect:"allow",priority:0,subject:{userId},resource:{resourceType:"platform_admin"},actions:[action],conditions:{},status:"active"})));
+  await db.collection("policies").insertMany([...tenantAllowPolicies,...platformAllowPolicies]);
   await app.register(platformRoutes(db,config));
   await app.register(adminRoutes(db,config));
   await app.ready();
