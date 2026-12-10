@@ -1,6 +1,6 @@
-# ERP, POS and Inventory domain boundaries
+# ERP, POS and ecosystem domain boundaries
 
-The @zuri/domain-contracts package is the shared schema boundary for phases 6B, 6C and 6D. It intentionally contains no persistence, HTTP routes or cross-domain writes yet. Those implementations remain gated by 6A.6 security and operational acceptance.
+The `@zuri/domain-contracts` package is the shared Zod contract boundary for the business ecosystem. The `@zuri/domain-services` package provides transactional MongoDB service implementations. Both packages compile to `dist/` and expose JavaScript and declaration entry points; API runtime code must never import TypeScript source files directly.
 
 ## Shared command and event invariants
 
@@ -8,35 +8,61 @@ The @zuri/domain-contracts package is the shared schema boundary for phases 6B, 
 - Every event carries tenant ID, event ID, event type, schema version, occurrence time, correlation ID and idempotency identity.
 - Money is represented as integer minor units with an uppercase three-letter currency code; no binary floating-point money.
 - Quantity is represented as integer thousandths to avoid binary floating-point quantity drift.
-- Domain services must use the shared RBAC/ABAC, audit, idempotency and transactional outbox capabilities.
-- Cross-domain communication uses versioned commands/events; a domain never writes another domain's collections.
+- Domain services use shared idempotency, audit and transactional outbox capabilities.
+- Cross-domain communication uses versioned commands/events; a domain does not write another domain's collections.
+- Every business collection has tenant-scoped unique indexes created before API readiness.
+- API route authorization derives organization and location scope from the authenticated membership and applies default-deny RBAC/ABAC checks. A client-supplied tenant, organization or location is never an authorization source.
 
-## Bounded contexts
+## Implemented service increments
 
-### 6B — ERP
+The current service branch contains the first transactional service increment across these bounded contexts:
 
-ERP owns the chart of accounts, fiscal periods, journals, general ledger, accounts payable/receivable, supplier/customer invoices, payment allocations, purchase orders, tax and financial reporting. The current contract package defines fiscal periods, invoice totals and allocation identity in addition to journals and purchase orders. Journal entries must balance debit and credit totals, use a single currency per entry and reference a fiscal period. Posted entries require a timestamp; reversals reference the original entry.
+- **6D Inventory:** warehouses, append-only stock movements, balance projections, reservations, transfer, consume and release.
+- **6B ERP:** chart of accounts, fiscal periods, purchase orders and receipts, invoices, payment allocations and balanced journal posting.
+- **6C POS:** terminal registration, cashier shifts, tender-reconciled sales, inventory reservation consumption, partial refunds and sequenced offline command acceptance.
+- **CRM:** accounts, contacts, leads, opportunities, activities and opportunity stage changes.
+- **HR and Payroll:** employee records, leave requests/decisions and payroll run approvals.
+- **Payments:** provider-neutral payment intents, provider event deduplication and refund requests; no live provider credentials or capture network is configured.
+- **Commerce:** product and order service boundaries.
+- **Assets:** asset records and maintenance work orders/completion.
+- **Projects:** project tasks and time entries with approval decisions.
+- **Workflow automation:** definitions, runs and assigned task approvals/rejections.
+- **Supply chain:** shipments and provider-neutral carrier tracking event ingestion.
 
-ERP consumes inventory receipt and valuation events and emits purchase-order, invoice and journal events. Inventory remains the source of truth for physical stock.
+Domain mutations use MongoDB transactions, idempotency, audit events and transactional outbox records. Inventory, ERP and POS cross-domain operations are covered by replica-set integration tests. Other service modules have focused replica-set integration suites.
 
-### 6C — POS
+The API registers tenant-scoped domain routes under `/v1`. The OpenAPI 3.1 document includes the authenticated identity, platform administration and business-domain route surfaces. The route-drift check verifies 110 documented paths and 72 idempotent business/platform mutations at the current integration checkpoint.
 
-POS owns terminal registration, cashier shifts, carts, sales, tenders, receipts, voids, refunds and offline command synchronization. The current contracts define terminal identity, cash-shift close reconciliation and refund limits in addition to sale/tender reconciliation. Completed sales require captured tenders equal to the sale total. Tax and discounts reconcile to integer minor-unit totals.
+## Runtime and data integrity
 
-POS requests inventory reservations and consumption through commands; it does not decrement stock by writing inventory data directly. It emits sale, refund and tender events for ERP accounting and analytics.
+- `@zuri/domain-contracts` and `@zuri/domain-services` publish compiled JavaScript and declaration files; the API build explicitly builds dependencies before compiling.
+- `ensureDomainServiceIndexes` provisions tenant-scoped unique identifiers for Inventory, ERP, POS, CRM, HR, Payroll, Payments, Commerce, Assets, Projects, Workflow and Supply Chain before API readiness.
+- The application remains MongoDB-only. Transactional workflows require a replica set.
+- Outbox delivery and audit records remain in the shared core-platform boundary.
 
-### 6D — Inventory
+## Production acceptance still outstanding
 
-Inventory owns warehouses, SKU stock ledger, reservations, transfers, receipts, issues, adjustments, stock availability, valuation and replenishment. The current contracts define stock-balance arithmetic, valuation totals and min/reorder/max thresholds. A transfer must identify distinct source and destination warehouses. Adjustments require an auditable reason. Stock ledger entries are append-only; corrections are compensating movements.
+This implementation is a service/API foundation, not a production-complete business suite. Do not enable the modules for real customer operations until all relevant gates pass:
 
-Inventory consumes approved ERP purchase receipts and POS reservation/consumption commands. It emits stock received, issued, transferred, adjusted, reserved and consumed events.
+1. Complete 6A.6 independent security review, tenant-isolation matrix, backup/restore drill, recovery tests, alerting and operator runbooks.
+2. Verify database migration/index rollout against production data and prove rollback/recovery; unique-index creation must fail closed if existing duplicate data is found.
+3. Complete route-level authorization and negative tests for every organization/location resource and every business command.
+4. Add complete Inventory lot/serial/expiry, costing, replenishment and stocktake workflows.
+5. Add ERP AP/AR, tax, credit notes, bank reconciliation, period close, reversal and financial reporting.
+6. Add POS receipts, device authentication, offline replay ordering/conflict resolution and end-to-end payment capture/refund provider integration.
+7. Complete CRM/HR/payroll workflows, local employment/tax/legal validation and approval separation.
+8. Add payment provider selection, signed callback verification, reconciliation and provider sandbox acceptance.
+9. Add workflow scheduling, retries, dead-letter handling, operator controls and observability.
+10. Complete carrier-specific adapters only after a provider is selected; verify signatures and destination/account mapping using approved secrets.
+11. Complete independent API, frontend and cross-domain end-to-end acceptance in a deployed Preview environment before Production promotion.
 
-## Implementation order
+## Delivery order
 
-1. Complete 6A.6: execute the ABAC backfill in a controlled window, independent security review, tenant-isolation matrix, backup/restore drill, operational alerts and incident runbooks.
-2. Implement Inventory ledger and reservation services first because POS and ERP receipt workflows depend on reliable stock authority.
-3. Implement ERP purchasing/AP and double-entry posting against Inventory receipt events.
-4. Implement POS checkout/tender/refund flows against Inventory reservation/consumption commands.
-5. Add reconciliation, reporting, offline sync, provider integrations and cross-domain end-to-end acceptance.
+1. Finish 6A.6 security and operations acceptance while domain modules remain feature-gated.
+2. Stabilize Inventory ledger and reservation invariants.
+3. Complete ERP purchasing, receipts, AP/AR and double-entry posting.
+4. Complete POS checkout, tenders, refunds, receipts and offline replay.
+5. Add provider integrations, reconciliation, reporting and remaining ecosystem workflows.
+6. Promote modules independently only after their own acceptance gates pass.
 
-The schemas currently in the domain-contracts package are the first contract increment. They do not imply that any of these business workflows are production-ready.
+Schemas and service source do not imply that a module is production-ready or that external provider integrations are live.
