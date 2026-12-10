@@ -293,3 +293,17 @@ This section supersedes earlier status statements above where they described PR 
 - The domain services are not Production accepted. External payment/carrier integrations, HR/payroll jurisdiction validation, offline replay UX, 6A.6 security, backup/restore and independent operational acceptance remain outstanding.
 
 **Current release state:** main CI is green; PR #18 source checks are green; business domain service integration is in progress; Vercel Preview/Production verification is blocked by the deployment quota. Phase 1 and Production readiness remain **In progress / Blocked**, not Complete.
+
+## 2026-12-10 — infrastructure and data readiness audit
+
+The connected Atlas and Vercel inventory was inspected read-only. The detailed, secret-free evidence and remediation sequence are in [Production bootstrap readiness audit](../operations/PRODUCTION-BOOTSTRAP-READINESS-2026-12-10.md).
+
+**Verified blockers:**
+- Vercel Production environment variables were not surfaced for any of the four canonical projects; only Zuri OS API and frontend Preview variables were present. Sensitive values were not decrypted.
+- The connected Atlas cluster is M0 Free. The `zuri_os` database has zero collections/documents; `zuri_demo` has 26 collections but only 14 documents.
+- Demo seed records currently contain two active tenants, three users and three active memberships, but zero organizations, locations, policies, sessions, MAC secret records, audit events or outbox events. Memberships have empty organization/location scopes and only the tenant-viewer role.
+- Atlas access list includes `0.0.0.0/0`. It was not changed because a verified Vercel static-egress/private-network design is not in place.
+- MAC's current API startup requires a database URI before the MAC runtime-config route can deliver database secrets. This bootstrap dependency is unresolved; a database-stored secret cannot bootstrap the same database.
+- MeBuMIP Production runtime depends on MAC runtime configuration and cannot be considered ready until the MAC bootstrap and OIDC service authorization are verified.
+
+**Decision:** Production readiness remains **Blocked**. Do not promote the current Free/demo Atlas cluster, seed real customer data there, or merge/promote the dependent MAC and domain-service PRs until the bootstrap root of trust, dedicated production database, network restrictions, service-scoped KMS delivery and a fresh deployed Preview acceptance are complete.
