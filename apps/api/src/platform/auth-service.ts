@@ -258,12 +258,14 @@ export async function issuePasswordReset(db:Db,email:string){
  const user=await coreCollections(db).users.findOne({emailNormalized:normalizeEmail(email),status:"active"});
  if(!user)return null;
  const token=randomBytes(32).toString("base64url"),now=new Date();
- await coreCollections(db).users.updateOne({userId:user.userId},{$set:{passwordResetTokenHash:hashOpaqueToken(token),passwordResetExpiresAt:new Date(now.getTime()+30*60_000),updatedAt:now}});
+ await coreCollections(db).users.updateOne({userId:user.userId},{$set:{passwordResetTokenHash:await hashPassword(token),passwordResetExpiresAt:new Date(now.getTime()+30*60_000),updatedAt:now}});
  return {userId:user.userId,token};
 }
 export async function resetPassword(db:Db,userId:string,token:string,newPassword:string){
  const passwordHash=await hashPassword(newPassword),now=new Date(),c=coreCollections(db);
- const r=await c.users.updateOne({userId,status:"active",passwordResetTokenHash:hashOpaqueToken(token),passwordResetExpiresAt:{$gt:now}},{$set:{passwordHash,failedLoginCount:0,updatedAt:now},$unset:{passwordResetTokenHash:"",passwordResetExpiresAt:"",lockedUntil:""}});
+ const user=await c.users.findOne({userId,status:"active",passwordResetExpiresAt:{$gt:now}});
+ if(!user?.passwordResetTokenHash||!await verifyPassword(token,user.passwordResetTokenHash))throw new Error("PASSWORD_RESET_INVALID_OR_EXPIRED");
+ const r=await c.users.updateOne({userId,status:"active",passwordResetTokenHash:user.passwordResetTokenHash,passwordResetExpiresAt:{$gt:now}},{$set:{passwordHash,failedLoginCount:0,updatedAt:now},$unset:{passwordResetTokenHash:"",passwordResetExpiresAt:"",lockedUntil:""}});
  if(!r.matchedCount)throw new Error("PASSWORD_RESET_INVALID_OR_EXPIRED");
  await c.sessions.updateMany({userId,revokedAt:{$exists:false}},{$set:{revokedAt:now,updatedAt:now,updatedBy:"security:password-reset"}});
 }
