@@ -16,6 +16,7 @@ import { writeAuditEvent } from "./platform/audit.js";
 import { enforceApiRateLimit } from "./platform/rate-limit.js";
 import type { AuthConfig } from "./platform/auth-service.js";
 import { createMongoEventBusPublisher, dispatchOutboxBatch, runOutboxWorker } from "@zuri/core-platform";
+import { ensureDomainServiceIndexes } from "@zuri/domain-services";
 
 const app = Fastify({ logger: true, bodyLimit: 1_048_576 });
 const outboxAbortController = new AbortController();
@@ -36,7 +37,8 @@ let macSecretRefreshPromise:Promise<void>|undefined;
 const initializeDatabase = async (): Promise<void> => {
   if (dbReady) return;
   if (!dbInitialization) {
-    dbInitialization = connectMongo().then(() => {
+    dbInitialization = connectMongo().then(async () => {
+      await ensureDomainServiceIndexes(db);
       dbReady = true;
       app.log.info("Zuri OS API database and indexes are ready");
       if (!process.env.VERCEL && !outboxWorkerPromise) {
