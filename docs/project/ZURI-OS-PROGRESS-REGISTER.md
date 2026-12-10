@@ -2,7 +2,7 @@
 
 **Status:** In progress  
 **Owner:** Zuri OS programme / platform engineering  
-**Last updated:** 2026-11-30  
+**Last updated:** 2026-12-10  
 **Source branches:** `feat/mac-secrets-user-workflow-v2` (PR #18, draft); `integration/pr13-pr14-security-reconciliation` (PR #18 base)
 
 ## 1. Executive status
@@ -264,3 +264,18 @@ The current GitHub changed-file inventory reports 54 paths in PR #13 and 122 in 
 - Implement Inventory ledger/reservations, ERP purchasing and double-entry posting, then POS checkout/tenders/refunds/offline sync against these contracts.
 - Provision production Atlas, AWS KMS/STS, trusted email and Meta provider credentials; verify Vercel OIDC and MAC runtime secret delivery end-to-end.
 - Resolve public domain/SSO access policy, obtain successful Vercel previews for current commits, then perform Production smoke tests and release acceptance.
+
+
+## 2026-12-10 — infrastructure and data readiness audit
+
+The connected Atlas and Vercel inventory was inspected read-only. The detailed, secret-free evidence and remediation sequence are in [Production bootstrap readiness audit](../operations/PRODUCTION-BOOTSTRAP-READINESS-2026-12-10.md).
+
+**Verified blockers:**
+- Vercel Production environment variables were not surfaced for any of the four canonical projects; only Zuri OS API and frontend Preview variables were present. Sensitive values were not decrypted.
+- The connected Atlas cluster is M0 Free. The `zuri_os` database has zero collections/documents; `zuri_demo` has 26 collections but only 14 documents.
+- Demo seed records currently contain two active tenants, three users and three active memberships, but zero organizations, locations, policies, sessions, MAC secret records, audit events or outbox events. Memberships have empty organization/location scopes and only the tenant-viewer role.
+- Atlas access list includes `0.0.0.0/0`. It was not changed because a verified Vercel static-egress/private-network design is not in place.
+- MAC's current API startup requires a database URI before the MAC runtime-config route can deliver database secrets. This bootstrap dependency is unresolved; a database-stored secret cannot bootstrap the same database.
+- MeBuMIP Production runtime depends on MAC runtime configuration and cannot be considered ready until the MAC bootstrap and OIDC service authorization are verified.
+
+**Decision:** Production readiness remains **Blocked**. Do not promote the current Free/demo Atlas cluster, seed real customer data there, or merge/promote the dependent MAC and domain-service PRs until the bootstrap root of trust, dedicated production database, network restrictions, service-scoped KMS delivery and a fresh deployed Preview acceptance are complete.
