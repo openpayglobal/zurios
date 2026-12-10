@@ -58,7 +58,7 @@ async function checkTenantPermission(db:Db,secret:string,permission:string,reque
   await writeAudit(db,p.tenantId,p,request,secret,"authorization.denied","platform_admin",request.routeOptions.url,"denied",{permission});
   reply.code(403).send({error:"FORBIDDEN"});return false;
  }
- const decision=await evaluatePolicy(db,p.tenantId,{subject:{userId:p.userId,roleKeys:p.roleKeys,...p.attributes},resource:{tenantId:p.tenantId,resourceType:"platform_admin",path:request.routeOptions.url??"",method:request.method},action:permission,environment:{}});
+ const decision=await evaluatePolicy(db,p.tenantId,{subject:{userId:p.userId,membershipId:p.membershipId,roleKeys:p.roleKeys,...p.attributes},resource:{tenantId:p.tenantId,resourceType:"platform_admin",path:request.routeOptions.url??"",method:request.method},action:permission,environment:{}});
  if(!decision.allowed){
   const code=decision.reason==="EXPLICIT_DENY"?"ABAC_POLICY_DENIED":"ABAC_POLICY_NO_MATCHING_ALLOW";
   await writeAudit(db,p.tenantId,p,request,secret,"authorization.denied","platform_admin",request.routeOptions.url,"denied",{permission,code});
