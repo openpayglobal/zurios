@@ -9,6 +9,8 @@ const uri=process.env.MONGODB_TEST_URI;
 test("platform operator grants provision ABAC allow policies and revoke them atomically",{skip:!uri},async()=>{
  const client=new MongoClient(uri!);await client.connect();
  const db=client.db("zuri_platform_operator_it_"+randomUUID().replaceAll("-",""));
+ await db.createCollection("platform_operator_grants");
+ await db.createCollection("policies");
  const session=client.startSession();
  try{
   let grantId="";
