@@ -120,6 +120,7 @@ test("invitation acceptance and password login use active tenant membership", {s
   const reset=await issuePasswordReset(db,"auth@example.test");
   assert.ok(reset);
   const newPassword=randomBytes(24).toString("base64url");
+  await assert.rejects(()=>resetPassword(db,user.userId,"invalid-"+reset!.token,newPassword),/PASSWORD_RESET_INVALID_OR_EXPIRED/);
   await resetPassword(db,user.userId,reset!.token,newPassword);
   const oldSession=await db.collection("sessions").findOne({tenantId:tenant.tenantId,sessionId:third.sessionId});
   assert.ok(oldSession?.revokedAt);
