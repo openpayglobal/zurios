@@ -32,6 +32,7 @@ test("membership locations must belong to one of the assigned organizations",{sk
   const policy=await db.collection("policies").findOne({tenantId:"tenant-a",key:"membership-role:"+valid.membershipId});
   assert.ok(policy,"creating a role-bearing membership must provision its ABAC allow policy in the same operation");
   assert.deepEqual(policy.actions,["tenant.read"]);
+  assert.deepEqual(policy.subject,{userId:"user-a",membershipId:valid.membershipId});
   const invited=await createMembership(db,"tenant-a","admin",{userId:"user-invited",organizationIds:["org-a"],locationIds:[],roleIds:["role-reader"]},undefined,{allowInvitedUser:true});
   assert.equal(invited.status,"invited");
   const invitedPolicy=await db.collection("policies").findOne({tenantId:"tenant-a",key:"membership-role:"+invited.membershipId});
