@@ -175,7 +175,7 @@ export function adminRoutes(db:Db,config:AuthConfig):FastifyPluginAsync{
     const membershipFilter:Filter<Document>={tenantId:p.tenantId,status:{$in:["invited","active","suspended"]},...(all?{}:{organizationIds:{$in:visibleOrgIds}})};
     const memberships=await c.memberships.find(membershipFilter,{projection:{_id:0}}).sort({createdAt:-1}).limit(500).toArray();
     const userIds=[...new Set(memberships.map(m=>m.userId))];if(!userIds.length)return {data:[]};
-    const escaped=query.q?.replaceAll("\\","\\\\").replaceAll(".","\\.").replaceAll("*","\\*").replaceAll("+","\\+").replaceAll("?","\\?").replaceAll("^","\\^").replaceAll("$","\\$").replaceAll("{","\\{").replaceAll("}","\\}").replaceAll("(","\\(").replaceAll(")","\\)").replaceAll("|","\\|");
+    const escaped=query.q?.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
     const search=escaped?new RegExp(escaped,"i"):undefined;
     const userFilter:Filter<Document>={userId:{$in:userIds},...(query.status?{status:query.status}:{}),...(search?{$or:[{emailNormalized:search},{displayName:search}]}:{})};
     const users=await c.users.find(userFilter,{projection:{_id:0,passwordHash:0,mfaSecretEncrypted:0,pendingMfaSecretEncrypted:0,mfaRecoveryCodeHashes:0,mfaLastUsedStep:0,invitationTokenHash:0,invitationExpiresAt:0,emailVerificationTokenHash:0,emailVerificationExpiresAt:0,passwordResetTokenHash:0,passwordResetExpiresAt:0,failedLoginCount:0,lockedUntil:0}}).sort({displayName:1}).limit(query.limit).toArray();
