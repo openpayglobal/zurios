@@ -12,6 +12,8 @@ test("membership locations must belong to one of the assigned organizations",{sk
  try{
   await db.collection("tenants").insertOne({tenantId:"tenant-a",status:"active"});
   await db.collection("users").insertMany([{userId:"user-a",status:"active"},{userId:"user-invited",status:"invited"}]);
+  await db.createCollection("memberships");
+  await db.createCollection("policies");
   await db.collection("roles").insertOne({tenantId:"tenant-a",roleId:"role-reader",permissionKeys:["tenant.read","tenant.read"],status:"active"});
   await db.collection("organizations").insertMany([
    {tenantId:"tenant-a",organizationId:"org-a",status:"active"},
