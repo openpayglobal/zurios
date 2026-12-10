@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {JournalEntrySchema,PosSaleSchema,StockMovementSchema,DomainEventEnvelopeSchema} from "./index.js";
+import {JournalEntrySchema,PosSaleSchema,StockMovementSchema,DomainEventEnvelopeSchema,MoneySchema,PurchaseOrderSchema} from "./index.js";
 
 test("ERP journal entries require balanced debit and credit lines",()=>{
  const base={tenantId:"tenant-a",idempotencyKey:"journal-0000001",entryNumber:"JE-1",fiscalPeriodId:"FY-2026-11",sourceType:"manual",sourceId:"source-1",currency:"UGX",status:"posted",postedAt:"2026-11-19T08:00:00.000Z",lines:[
@@ -68,4 +68,16 @@ test("Inventory valuation and reorder levels preserve arithmetic invariants",()=
  const policy={tenantId:"tenant-a",warehouseId:"warehouse-a",sku:"SKU-1",minimumQuantityMilli:1000,reorderQuantityMilli:3000,maximumQuantityMilli:5000,leadTimeDays:7};
  assert.equal(ReorderPolicySchema.safeParse(policy).success,true);
  assert.equal(ReorderPolicySchema.safeParse({...policy,reorderQuantityMilli:6000}).success,false);
+});
+
+test("Money rejects unsafe integer minor-unit amounts",()=>{
+ assert.equal(MoneySchema.safeParse({currency:"UGX",amountMinor:Number.MAX_SAFE_INTEGER}).success,true);
+ assert.equal(MoneySchema.safeParse({currency:"UGX",amountMinor:Number.MAX_SAFE_INTEGER+1}).success,false);
+});
+
+test("ERP purchase orders reconcile line gross, tax and expected delivery date",()=>{
+ const order={tenantId:"tenant-a",idempotencyKey:"purchase-order-0001",orderNumber:"PO-1",supplierId:"supplier-1",warehouseId:"warehouse-1",currency:"UGX",orderedAt:"2026-11-19T08:00:00.000Z",expectedAt:"2026-11-21T08:00:00.000Z",lines:[{sku:"SKU-1",description:"Item one",quantityMilli:1000,unitPriceMinor:2000,taxRateBps:1800}],totalMinor:2360,status:"submitted"};
+ assert.equal(PurchaseOrderSchema.safeParse(order).success,true);
+ assert.equal(PurchaseOrderSchema.safeParse({...order,totalMinor:2400}).success,false);
+ assert.equal(PurchaseOrderSchema.safeParse({...order,expectedAt:"2026-11-18T08:00:00.000Z"}).success,false);
 });
