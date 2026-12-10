@@ -592,7 +592,8 @@ export type WorkflowTaskDecision=z.infer<typeof WorkflowTaskDecisionSchema>;
 export const AnalyticsQuerySchema=z.object({
  tenantId:z.string().min(1),organizationId:z.string().min(1),
  from:z.string().datetime(),to:z.string().datetime()
-}).refine(query=>query.to>=query.from,{message:"Analytics end date must not precede start date",path:["to"]});
+}).refine(query=>query.to>=query.from,{message:"Analytics end date must not precede start date",path:["to"]})
+ .refine(query=>new Date(query.to).getTime()-new Date(query.from).getTime()<=366*24*60*60*1000,{message:"Analytics period cannot exceed 366 days",path:["to"]});
 export type AnalyticsQuery=z.infer<typeof AnalyticsQuerySchema>;
 
 
