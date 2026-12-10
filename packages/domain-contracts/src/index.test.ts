@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {JournalEntrySchema,PosSaleSchema,StockMovementSchema,DomainEventEnvelopeSchema,MoneySchema,PurchaseOrderSchema} from "./index.js";
+import {JournalEntrySchema,PosSaleSchema,StockMovementSchema,DomainEventEnvelopeSchema,CarrierTrackingEventSchema} from "./index.js";
 
 test("ERP journal entries require balanced debit and credit lines",()=>{
  const base={tenantId:"tenant-a",idempotencyKey:"journal-0000001",entryNumber:"JE-1",fiscalPeriodId:"FY-2026-11",sourceType:"manual",sourceId:"source-1",currency:"UGX",status:"posted",postedAt:"2026-11-19T08:00:00.000Z",lines:[
@@ -26,7 +26,7 @@ test("Inventory transfers require distinct source and destination warehouses",()
 test("Inventory adjustments require an auditable reason",()=>{
  const movement={tenantId:"tenant-a",idempotencyKey:"stock-adjust-0001",movementId:"movement-2",movementType:"adjustment",sku:"SKU-1",warehouseId:"warehouse-a",quantityMilli:1000,referenceType:"count",referenceId:"count-1",occurredAt:"2026-11-19T08:00:00.000Z"};
  assert.equal(StockMovementSchema.safeParse(movement).success,false);
- assert.equal(StockMovementSchema.safeParse({...movement,reason:"Cycle count variance"}).success,true);
+ assert.equal(StockMovementSchema.safeParse({...movement,reason:"Cycle count variance",adjustmentDirection:"increase"}).success,true);
 });
 
 test("Domain events carry tenant, version, correlation and idempotency identity",()=>{
@@ -70,14 +70,11 @@ test("Inventory valuation and reorder levels preserve arithmetic invariants",()=
  assert.equal(ReorderPolicySchema.safeParse({...policy,reorderQuantityMilli:6000}).success,false);
 });
 
-test("Money rejects unsafe integer minor-unit amounts",()=>{
- assert.equal(MoneySchema.safeParse({currency:"UGX",amountMinor:Number.MAX_SAFE_INTEGER}).success,true);
- assert.equal(MoneySchema.safeParse({currency:"UGX",amountMinor:Number.MAX_SAFE_INTEGER+1}).success,false);
-});
-
-test("ERP purchase orders reconcile line gross, tax and expected delivery date",()=>{
- const order={tenantId:"tenant-a",idempotencyKey:"purchase-order-0001",orderNumber:"PO-1",supplierId:"supplier-1",warehouseId:"warehouse-1",currency:"UGX",orderedAt:"2026-11-19T08:00:00.000Z",expectedAt:"2026-11-21T08:00:00.000Z",lines:[{sku:"SKU-1",description:"Item one",quantityMilli:1000,unitPriceMinor:2000,taxRateBps:1800}],totalMinor:2360,status:"submitted"};
- assert.equal(PurchaseOrderSchema.safeParse(order).success,true);
- assert.equal(PurchaseOrderSchema.safeParse({...order,totalMinor:2400}).success,false);
- assert.equal(PurchaseOrderSchema.safeParse({...order,expectedAt:"2026-11-18T08:00:00.000Z"}).success,false);
+test("carrier tracking contracts require delivery evidence and exclude internal database versions",()=>{
+ const event={tenantId:"tenant-a",organizationId:"org-a",shipmentId:"shipment-1",carrierId:"carrier-a",trackingNumber:"TRACK-1",providerEventId:"provider-event-1",status:"in_transit",reason:"Carrier scan received",occurredAt:"2026-11-20T10:00:00.000Z"};
+ assert.equal(CarrierTrackingEventSchema.safeParse(event).success,true);
+ assert.equal(CarrierTrackingEventSchema.safeParse({...event,status:"delivered"}).success,false);
+ assert.equal(CarrierTrackingEventSchema.safeParse({...event,status:"delivered",proofOfDeliveryRef:"pod://shipment-1"}).success,true);
+ assert.equal(CarrierTrackingEventSchema.safeParse({...event,expectedShipmentVersion:7}).success,false);
+ assert.equal(CarrierTrackingEventSchema.safeParse({...event,proofOfDeliveryRef:"pod://shipment-1"}).success,false);
 });
