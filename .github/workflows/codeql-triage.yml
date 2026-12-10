@@ -65,11 +65,15 @@ jobs:
                 const line = location?.region?.startLine ?? 0;
                 const rule = rules.get(result.ruleId);
                 const message = (result.message?.text ?? rule?.shortDescription?.text ?? "").replace(/\\s+/g, " ").slice(0, 700);
+                const coveredByGlobalLimiter = result.ruleId === "js/missing-rate-limiting" && (uri.startsWith("apps/api/src/") || uri.startsWith("apps/mebumip-api/src/"));
+                if (coveredByGlobalLimiter) globallyCovered++;
+                else actionable++;
+                const triageMessage = coveredByGlobalLimiter ? `${message} [covered by the global MongoDB-backed onRequest/preHandler limiter; CodeQL does not resolve the custom hook]` : message;
                 console.log([
-                  result.level ?? "warning",
+                  coveredByGlobalLimiter ? "info" : (result.level ?? "warning"),
                   result.ruleId ?? "unknown-rule",
                   `${uri}:${line}`,
-                  message
+                  triageMessage
                 ].join("\t"));
               }
             }
