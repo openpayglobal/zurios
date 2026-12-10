@@ -58,13 +58,16 @@ export async function requestPaymentRefund(db:Db,input:unknown,actorId:string,ke
  return runIdempotentMutation(db,{tenantId:refund.tenantId,actorId,operation:"payments.refund.request",key,request:refund},async session=>{
   const intent=await db.collection<any>("payment_intents").findOne({tenantId:refund.tenantId,organizationId:refund.organizationId,paymentId:refund.paymentId,status:"captured"},{session});
   if(!intent)throw new Error("CAPTURED_PAYMENT_NOT_FOUND");
-  const existing=await db.collection<any>("payment_refund_requests").aggregate([
-   {$match:{tenantId:refund.tenantId,paymentId:refund.paymentId,status:{$in:["pending","approved","completed"]}}},
-   {$group:{_id:null,total:{$sum:"$amountMinor"}}}
-  ],{session}).toArray();
-  const alreadyRequested=existing[0]?.total??0;
-  if(alreadyRequested+refund.amountMinor>intent.amountMinor)throw new Error("REFUNDS_EXCEED_CAPTURED_PAYMENT");
   const now=new Date();
+  // Reserve refund capacity by writing the payment aggregate itself. A read-then-insert
+  // sum is racy: concurrent transactions can both observe the same prior refund total.
+  // This conditional atomic update serializes competing requests on the captured payment;
+  // the reservation and refund record roll back together if any later write fails.
+  const reservation=await db.collection("payment_intents").updateOne({
+   tenantId:refund.tenantId,organizationId:refund.organizationId,paymentId:refund.paymentId,status:"captured",
+   $expr:{$lte:[{$add:[{$ifNull:["$refundRequestedMinor",0]},refund.amountMinor]},"$amountMinor"]}
+  },{$inc:{refundRequestedMinor:refund.amountMinor},$set:{updatedAt:now}},{session});
+  if(reservation.matchedCount!==1)throw new Error("REFUNDS_EXCEED_CAPTURED_PAYMENT");
   await db.collection("payment_refund_requests").insertOne({...refund,createdAt:now,updatedAt:now,requestedByUserId:actorId,version:0},{session});
   await auditDomainMutation(db,session,refund.tenantId,actorId,"payments.refund.requested","payment_refund",refund.refundId,{organizationId:refund.organizationId,paymentId:refund.paymentId,amountMinor:refund.amountMinor,reason:refund.reason});
   await appendOutboxEvent(db,session,{tenantId:refund.tenantId,eventType:"payments.refund.requested",aggregateType:"payment_refund",aggregateId:refund.refundId,payload:{refundId:refund.refundId,organizationId:refund.organizationId,paymentId:refund.paymentId,amountMinor:refund.amountMinor}});
