@@ -7,6 +7,15 @@ import type {MembershipDocument} from "./types.js";
 const schema=z.object({userId:z.string().min(1),organizationIds:z.array(z.string().min(1)).max(50).default([]),locationIds:z.array(z.string().min(1)).max(100).default([]),roleIds:z.array(z.string().min(1)).max(50).default([])});
 function assertUnique(values:string[],code:string){if(new Set(values).size!==values.length)throw new Error(code);}
 export async function createMembership(db:Db,tenantId:string,actorId:string,input:unknown,session?:ClientSession,options?:{allowInvitedUser?:boolean;forceInvited?:boolean;allowProvisioningTenant?:boolean}){
+ if(!session){
+  const transaction=db.client.startSession();
+  try{
+   let created:MembershipDocument|undefined;
+   await transaction.withTransaction(async()=>{created=await createMembership(db,tenantId,actorId,input,transaction,options);});
+   if(!created)throw new Error("MEMBERSHIP_CREATE_TRANSACTION_FAILED");
+   return created;
+  }finally{await transaction.endSession();}
+ }
  const d=schema.parse(input),c=coreCollections(db);
  assertUnique(d.organizationIds,"DUPLICATE_ORGANIZATION_SCOPE");assertUnique(d.locationIds,"DUPLICATE_LOCATION_SCOPE");assertUnique(d.roleIds,"DUPLICATE_ROLE_ASSIGNMENT");
  if(!await c.tenants.findOne({tenantId,status:options?.allowProvisioningTenant?{$in:["active","provisioning"]}:"active"},session?{session}:{}))throw new Error("TENANT_NOT_ACTIVE");
