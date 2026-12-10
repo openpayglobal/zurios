@@ -23,6 +23,8 @@ test("tenant-scoped Inventory, ERP and POS commands commit with idempotency and 
   await createWarehouse(db,{tenantId,warehouseId:"warehouse-b",code:"WH-B",name:"Overflow Warehouse",status:"active"},actorId);
   await assert.rejects(()=>reserveStock(db,{tenantId,idempotencyKey:"stock-reserve-inactive-001",reservationId:"reservation-inactive-001",orderId:"order-inactive-001",warehouseId:"warehouse-missing",lines:[{sku:"SKU-1",quantityMilli:1000}],status:"reserved",expiresAt:new Date(Date.now()+60_000).toISOString()},actorId),/WAREHOUSE_NOT_ACTIVE/);
   assert.equal(await db.collection("inventory_reservations").countDocuments({tenantId,reservationId:"reservation-inactive-001"}),0);
+  assert.equal(await db.collection("inventory_stock_ledger").countDocuments({tenantId,movementId:"reservation-inactive-001"}),0);
+  assert.equal(await db.collection("inventory_stock_balances").countDocuments({tenantId,warehouseId:"warehouse-missing"}),0);
   const receipt={tenantId,idempotencyKey:"stock-receipt-001",movementId:"movement-receipt-001",movementType:"receipt",sku:"SKU-1",warehouseId:"warehouse-a",quantityMilli:10000,referenceType:"purchase_receipt",referenceId:"receipt-1",occurredAt:"2026-11-19T08:00:00.000Z"};
   const receiptResult=await recordStockMovement(db,receipt,actorId);
   const receiptReplay=await recordStockMovement(db,receipt,actorId);
