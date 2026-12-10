@@ -2,7 +2,7 @@ name: MongoDB driver security migration verification
 
 on:
   pull_request:
-    branches: [integration/pr13-pr14-security-reconciliation]
+    branches: [integration/pr13-pr14-security-reconciliation, feat/mac-secrets-user-workflow-v2]
   workflow_dispatch:
 
 permissions:
