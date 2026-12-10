@@ -1,21 +1,21 @@
-name: MongoDB driver security migration
+name: MongoDB driver security migration verification
 
 on:
   push:
     branches: [automation/mongodb-driver-7-10]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: mongodb-driver-security-migration
+  group: mongodb-driver-security-migration-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  migrate-and-verify:
-    if: github.actor != 'github-actions[bot]'
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       MONGODB_TEST_URI: mongodb://localhost:27017/?replicaSet=rs0
     steps:
@@ -27,49 +27,25 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Pin repository package manager
-        run: |
-          corepack enable
-          corepack prepare pnpm@11.28.13 --activate
-          pnpm --version
-      - name: Upgrade every MongoDB driver workspace dependency
-        run: |
-          pnpm --filter @zuri/api add 'mongodb@^7.10.0'
-          pnpm --filter @zuri/mebumip-api add 'mongodb@^7.10.0'
-          pnpm --filter @zuri/core-platform add 'mongodb@^7.10.0'
-          pnpm install --lockfile-only
-      - name: Install regenerated lockfile
-        run: pnpm install --frozen-lockfile
-      - name: Verify MongoDB driver resolution
+      - name: Verify patched driver declarations
         run: |
           node --input-type=module <<'NODE'
-          import { createRequire } from 'node:module';
           import { readFileSync } from 'node:fs';
-          const workspaces = [
-            'apps/api/package.json',
-            'apps/mebumip-api/package.json',
-            'packages/core-platform/package.json',
-          ];
-          for (const path of workspaces) {
+          for (const path of ['apps/api/package.json', 'apps/mebumip-api/package.json', 'packages/core-platform/package.json']) {
             const pkg = JSON.parse(readFileSync(path, 'utf8'));
-            if (pkg.dependencies.mongodb !== '^7.10.0') {
-              throw new Error(`${path}: unexpected MongoDB range ${pkg.dependencies.mongodb}`);
-            }
-            console.log(`${pkg.name}: mongodb ${pkg.dependencies.mongodb}`);
+            if (pkg.dependencies.mongodb !== '^7.10.0') throw new Error(path + ': expected mongodb ^7.10.0');
+            console.log(pkg.name + ': ' + pkg.dependencies.mongodb);
           }
-          const require = createRequire(new URL('./apps/api/package.json', import.meta.url));
-          const resolved = require('mongodb/package.json');
-          if (!resolved.version.startsWith('7.10.')) {
-            throw new Error(`Expected MongoDB 7.10.x, resolved ${resolved.version}`);
-          }
-          console.log(`Root MongoDB resolution: ${resolved.version}`);
           NODE
-      - name: Audit workspace dependencies
-        continue-on-error: true
+          grep -q 'mongodb@7.10.0' pnpm-lock.yaml
+          pnpm --version
+      - name: Install frozen workspace lockfile
+        run: pnpm install --frozen-lockfile
+      - name: Audit all workspace dependencies
         run: pnpm audit --audit-level=high
       - name: Start MongoDB replica set
         run: |
-          docker run -d --name zuri-mongo -p 27017:27017 mongo:7.0@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 --replSet rs0 --bind_ip_all
+          docker run -d --name zuri-mongo -p 27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all
           for i in $(seq 1 30); do
             if docker exec zuri-mongo mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' 2>/dev/null | grep -q 1; then break; fi
             sleep 1
@@ -81,19 +57,11 @@ jobs:
           done
           docker logs zuri-mongo
           exit 1
-      - name: Validate all workspace lint checks
+      - name: Run lint
         run: pnpm lint
-      - name: Validate all workspace types
+      - name: Run type checks
         run: pnpm typecheck
-      - name: Run all workspace tests
+      - name: Run all tests
         run: pnpm test
       - name: Build all workspaces
         run: pnpm build
-      - name: Commit regenerated manifests and lockfile
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add apps/api/package.json apps/mebumip-api/package.json packages/core-platform/package.json pnpm-lock.yaml
-          git diff --cached --check
-          git commit -m 'fix(security): upgrade MongoDB driver to patched 7.10'
-          git push origin HEAD:automation/mongodb-driver-7-10
