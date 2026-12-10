@@ -2,10 +2,15 @@ import type {ClientSession,Db} from "mongodb";
 import {z} from "zod";
 import {newId} from "./ids.js";
 import {coreCollections} from "./repositories.js";
-import {upsertPolicy} from "./policy-service.js";
+import {upsertPolicy,deactivatePolicy} from "./policy-service.js";
 import type {MembershipDocument} from "./types.js";
 const schema=z.object({userId:z.string().min(1),organizationIds:z.array(z.string().min(1)).max(50).default([]),locationIds:z.array(z.string().min(1)).max(100).default([]),roleIds:z.array(z.string().min(1)).max(50).default([])});
 function assertUnique(values:string[],code:string){if(new Set(values).size!==values.length)throw new Error(code);}
+async function deactivateMembershipPolicy(db:Db,tenantId:string,membershipId:string,actorId:string,session?:ClientSession){
+ const key="membership-role:"+membershipId;
+ const policy=await coreCollections(db).policies.findOne({tenantId,key},session?{session}:{});
+ if(policy)await deactivatePolicy(db,tenantId,key,actorId,session);
+}
 export async function createMembership(db:Db,tenantId:string,actorId:string,input:unknown,session?:ClientSession,options?:{allowInvitedUser?:boolean;forceInvited?:boolean;allowProvisioningTenant?:boolean}){
  if(!session){
   const transaction=db.client.startSession();
@@ -47,6 +52,7 @@ export async function revokeMembership(db:Db,tenantId:string,membershipId:string
  const now=new Date(),c=coreCollections(db),r=await c.memberships.updateOne({tenantId,membershipId,status:{$ne:"revoked"}},{$set:{status:"revoked",updatedAt:now,updatedBy:actorId}},session?{session}:{});
  if(!r.matchedCount)throw new Error("MEMBERSHIP_NOT_FOUND");
  await c.sessions.updateMany({tenantId,membershipId,revokedAt:{$exists:false}},{$set:{revokedAt:now,updatedAt:now,updatedBy:actorId}},session?{session}:{});
+ await deactivateMembershipPolicy(db,tenantId,membershipId,actorId,session);
 }
 
 export async function setMembershipStatus(db:Db,tenantId:string,membershipId:string,status:"active"|"suspended"|"revoked",actorId:string,session?:ClientSession){
@@ -54,5 +60,6 @@ export async function setMembershipStatus(db:Db,tenantId:string,membershipId:str
  const result=await c.memberships.updateOne({tenantId,membershipId,status:{$ne:"revoked"}},{$set:{status,updatedAt:now,updatedBy:actorId}},session?{session}:{});
  if(!result.matchedCount)throw new Error("MEMBERSHIP_NOT_FOUND");
  if(status!=="active")await c.sessions.updateMany({tenantId,membershipId,revokedAt:{$exists:false}},{$set:{revokedAt:now,updatedAt:now,updatedBy:actorId}},session?{session}:{});
+ if(status==="revoked")await deactivateMembershipPolicy(db,tenantId,membershipId,actorId,session);
  return c.memberships.findOne({tenantId,membershipId},session?{session}:{});
 }
