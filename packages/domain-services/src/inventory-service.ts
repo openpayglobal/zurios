@@ -79,7 +79,7 @@ async function settleReservation(db:Db,session:ClientSession,tenantId:string,res
  const now=new Date();
  if(action==="commit"&&reservation.expiresAt<=now)throw new Error("RESERVATION_EXPIRED");
  if(action==="expire"&&reservation.expiresAt>now)throw new Error("RESERVATION_NOT_EXPIRED");
- const movementId=action+":"+reservationId,now=new Date();
+ const movementId=action+":"+reservationId;
  for(const line of reservation.lines){
   await applyDelta(db,session,{onHand:action==="commit"?-line.quantityMilli:0,reserved:-line.quantityMilli,movementId,movementType:action==="commit"?"consume":"release",referenceType:"reservation",referenceId:reservationId,actorId,occurredAt:now,leg:line.sku},tenantId,reservation.warehouseId,line.sku,line.quantityMilli);
  }
