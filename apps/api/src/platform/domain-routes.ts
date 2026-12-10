@@ -339,7 +339,7 @@ export function domainRoutes(db:Db,config:AuthConfig):FastifyPluginAsync{
 
   const offlineCommandSchema=z.object({
    terminalId:z.string().min(1),commandId:z.string().min(8),sequence:z.number().int().positive(),
-   commandType:z.string().min(1).max(80),payload:z.record(z.unknown()),issuedAt:z.string().datetime()
+   commandType:z.string().min(1).max(80),payload:z.record(z.string(),z.unknown()),issuedAt:z.string().datetime()
   });
   app.post("/pos/offline-commands",async(request,reply)=>{
    const p=getPrincipal(request);
