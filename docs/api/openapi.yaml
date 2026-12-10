@@ -2206,6 +2206,137 @@ paths:
 
 
 
+
+  /auth/refresh:
+    servers:
+      - url: /
+    post:
+      tags: [Identity]
+      operationId: refreshTenantBoundSession
+      summary: Rotate a tenant-bound refresh token and session credentials
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, refreshToken]
+              properties:
+                sessionId: {type: string, minLength: 1}
+                refreshToken: {type: string, minLength: 20}
+      responses:
+        "200": {description: Rotated access and refresh credentials}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+  /auth/invitations/{userId}/accept:
+    servers:
+      - url: /
+    post:
+      tags: [Identity]
+      operationId: acceptGlobalUserInvitation
+      summary: Accept an invitation for a newly invited global identity
+      security: []
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: {type: string, minLength: 20}
+                password: {type: string, minLength: 12, maxLength: 128}
+      responses:
+        "204": {description: Invitation accepted}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+  /auth/email/verify:
+    servers:
+      - url: /
+    post:
+      tags: [Identity]
+      operationId: verifyGlobalIdentityEmail
+      summary: Verify a global identity email using a one-time token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, token]
+              properties:
+                userId: {type: string, minLength: 1}
+                token: {type: string, minLength: 20}
+      responses:
+        "204": {description: Email verified}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+  /auth/password/reset:
+    servers:
+      - url: /
+    post:
+      tags: [Identity]
+      operationId: resetGlobalIdentityPassword
+      summary: Reset a global identity password with a one-time recovery token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, token, newPassword]
+              properties:
+                userId: {type: string, minLength: 1}
+                token: {type: string, minLength: 20}
+                newPassword: {type: string, minLength: 12, maxLength: 128}
+      responses:
+        "204": {description: Password reset}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+  /auth/me:
+    servers:
+      - url: /
+    get:
+      tags: [Identity]
+      operationId: getAuthenticatedGlobalIdentity
+      summary: Read the authenticated identity and active tenant membership context
+      responses:
+        "200": {description: Authenticated principal}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+  /auth/logout:
+    servers:
+      - url: /
+    post:
+      tags: [Identity]
+      operationId: revokeCurrentTenantSession
+      summary: Revoke the current tenant-bound session
+      responses:
+        "204": {description: Session revoked}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+  /auth/mfa/disable:
+    servers:
+      - url: /
+    post:
+      tags: [Identity]
+      operationId: disableMfaWithStepUp
+      summary: Disable MFA after password and second-factor verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, code]
+              properties:
+                password: {type: string, minLength: 1, maxLength: 128}
+                code: {type: string, minLength: 6, maxLength: 64}
+      responses:
+        "204": {description: MFA disabled}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "503": {description: MFA encryption is not configured}
+
 components:
   parameters:
     IdempotencyKey:
