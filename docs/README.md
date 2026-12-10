@@ -39,6 +39,7 @@ This directory is the authoritative entry point for ecosystem-wide specification
 
 - [Key Management and Audit Archiving](./security/KEY-MANAGEMENT-AND-AUDIT-ARCHIVING.md) — MFA key rings, safe migration, audit-signing lifecycle, WORM archive requirements and external standards.
 - [Audit Archive Provider Comparison](./security/AUDIT-ARCHIVE-PROVIDER-COMPARISON.md) — immutable-storage provider capabilities and selection considerations.
+- [ABAC Default-Deny Rollout](./architecture/ABAC-DEFAULT-DENY-ROLLOUT.md) — safe dry-run-first policy backfill, least-privilege validation and rollout gates.
 
 ## Canonical identity and operations specifications
 
@@ -63,6 +64,8 @@ This directory is the authoritative entry point for ecosystem-wide specification
 - [MongoDB Database Blueprint](./database/ZURI-OS-MONGODB-DATABASE-BLUEPRINT-v1.0.md) — collections, tenancy, indexes, transactions, migrations and governance.
 - [UI/UX Design System](./ux/ZURI-OS-UI-UX-DESIGN-SYSTEM-v1.0.md) — app shell, navigation, reusable components, workflows and accessibility.
 - [Implementation Progress Register](./project/ZURI-OS-PROGRESS-REGISTER.md) — exact CI evidence, deployment state, blockers and release gates.
+- [ERP, POS and Inventory Domain Contracts](./architecture/DOMAIN-ECOSYSTEM-CONTRACTS.md) — versioned 6B–6D contract boundaries, arithmetic invariants and implementation sequence.
+- [Shared Zuri Design System package](../packages/design-system/README.md) — reusable React primitives and shared design tokens.
 
 ## Zuri OS platform foundation and Deliverable 6A
 
