@@ -318,3 +318,43 @@ Repository tree: 237 tracked files at this checkpoint. Focused review included:
 - Corrected `apps/api/package.json` build script to invoke `corepack pnpm --filter @zuri/core-platform build` explicitly, preserving the repository's pinned package-manager version. A repository-wide scan of all six workspace `package.json` files found no other nested `pnpm` invocations in package scripts.
 - Fix commit: `bfa7b64e05c0551c29178634433c53930a59a606`. A fresh `zurios-api` Preview deployment was created for this exact commit: `dpl_6B6CZHjRKyGL29ySurBpfnJMCZa1`. At the time of this audit update, the deployment was still BUILDING and the CI/CodeQL runs were still in progress; no successful build is claimed yet.
 - The independent critical MongoDB driver advisory remains unresolved. This build-script correction does not change package versions or the lockfile and does not fix the audit failure.
+
+
+## Verified autonomous implementation continuation — 2026-12-10
+
+### MongoDB driver security remediation
+- PR #20 was squash-merged into the PR #18 feature branch. The three workspace dependencies (apps/api, apps/mebumip-api, packages/core-platform) now use MongoDB Node.js driver ^7.10.0, and the pnpm lockfile resolves the patched 7.10.0 release.
+- The focused verification passed frozen install, high/critical dependency audit, MongoDB replica-set initialization, lint, typecheck, all tests and workspace build. PR #18's post-merge Full CI and CodeQL also passed on the first integrated source checkpoint.
+- This is source/CI acceptance only; no production database URI was created or deployed.
+
+### 6A authorization backfill
+- PR #21 was squash-merged into the PR #18 feature branch.
+- Added pnpm --filter @zuri/api abac:backfill; dry-run is the default, and writes require ABAC_BACKFILL_APPLY=true.
+- The planner emits only user-scoped policies derived from active memberships, active RBAC roles and active platform grants. Inactive memberships/roles and revoked/empty grants are skipped. Policy actions are deduplicated and sorted.
+- Added unit coverage and docs/architecture/ABAC-DEFAULT-DENY-ROLLOUT.md. The production backfill has NOT been executed; it remains a controlled maintenance task requiring backup, operator review and audit evidence.
+
+### 6A.5 shared design system
+- PR #22 was squash-merged into the PR #18 feature branch.
+- Added @zuri/design-system with shared Card, Button, TextField, SelectField, Badge, Alert and EmptyState primitives, semantic design tokens and shared stylesheet.
+- Zuri OS web wrappers now use the shared primitives. Server-side component tests pass. This is a foundation, not a WCAG 2.2 AA certification or a completed visual-regression/accessibility acceptance.
+- The Vercel preview builds for this change were rejected by the team's build-rate-limit; the GitHub workspace build passed, but no preview browser acceptance is claimed.
+
+### 6B–6D domain contract foundation
+- PR #23 was squash-merged into the PR #18 feature branch.
+- Added @zuri/domain-contracts with tenant command/event envelopes; integer-minor-unit money; milli-unit quantities; ERP journal, purchase-order, invoice and payment-allocation schemas; POS sale, tender, terminal, cashier-shift and refund schemas; and Inventory warehouse, movement, reservation, balance, valuation and reorder schemas.
+- Arithmetic invariants use safe-integer boundaries and BigInt reconciliation for journal balancing, purchase-order/invoice/sale totals and inventory valuation. The contract package has 12 passing tests.
+- Added docs/architecture/DOMAIN-ECOSYSTEM-CONTRACTS.md documenting ownership and implementation order. This package is a contract foundation only; ERP, POS and Inventory operational workflows are not yet implemented or production-ready.
+
+### Exact verification evidence
+- Design-system migration workflow run 48534690249: lockfile regeneration, dependency audit, replica-set startup, lint, typecheck, tests and build all passed.
+- Final design-system verification run 48535236394: frozen lockfile install, dependency audit, replica-set startup, lint, typecheck, tests and build all passed.
+- Domain-contracts migration workflow run 48536221786: lockfile check, dependency audit, replica-set startup, lint, typecheck, all 12 domain-contract tests, full workspace tests and build all passed.
+- Final domain-contracts verification run 48536420921: frozen lockfile install, dependency audit, replica-set startup, lint, typecheck, tests and build all passed.
+- The dependency audit no longer reports the previously blocking MongoDB driver advisory on the migrated branch.
+
+### Current boundaries and remaining acceptance
+- PRs #20–#23 are implementation increments merged into PR #18's feature branch only. They are not merges to integration or main.
+- PR #18 remains draft/open. Its latest source head is undergoing fresh CI/CodeQL after the latest documentation and UI test-warning cleanup.
+- Vercel preview deployments for recent UI/domain changes are blocked by the team's build-rate-limit (retry reported after 24 hours). No quota bypass or billing change was made.
+- The Zuri OS production Atlas replica set, AWS KMS/STS secret delivery, email provider credentials, Meta app/provider approvals, public-domain/SSO decision and live Production runtime acceptance remain outstanding.
+- The ABAC backfill has not been applied to production. The domain contracts do not enable business workflows. No Production promotion or production readiness claim is made.
