@@ -2008,6 +2008,202 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "409": {$ref: "#/components/responses/Conflict"}
 
+  /assets:
+    get:
+      tags: [Assets & Maintenance]
+      operationId: listAssets
+      summary: List assets in authorized organizations
+      responses:
+        "200": {description: Scoped asset register}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      tags: [Assets & Maintenance]
+      operationId: createAsset
+      summary: Register an asset with acquisition and depreciation parameters
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Asset"}
+      responses:
+        "201": {description: Asset registered}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /projects:
+    get:
+      tags: [Project Management]
+      operationId: listProjects
+      summary: List projects in authorized organizations
+      responses:
+        "200": {description: Scoped projects}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      tags: [Project Management]
+      operationId: createProject
+      summary: Create a project with budget and delivery dates
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Project"}
+      responses:
+        "201": {description: Project created}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /shipments:
+    get:
+      tags: [Supply Chain]
+      operationId: listShipments
+      summary: List shipments in authorized organizations
+      responses:
+        "200": {description: Organization-scoped shipment records}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      tags: [Supply Chain]
+      operationId: createShipment
+      summary: Create a planned shipment between active organization locations
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Shipment"}
+      responses:
+        "201": {description: Shipment created}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {description: Organization or shipment locations are invalid}
+  /shipments/{shipmentId}/status:
+    post:
+      tags: [Supply Chain]
+      operationId: updateShipmentStatus
+      summary: Advance a shipment through its guarded lifecycle
+      parameters:
+        - {name: shipmentId, in: path, required: true, schema: {type: string}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ShipmentStatusUpdate"}
+      responses:
+        "200": {description: Shipment status updated}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: Shipment not found}
+        "409": {description: Version conflict or invalid status transition}
+  /analytics/operational.csv:
+    get:
+      tags: [Analytics]
+      operationId: exportOperationalAnalyticsCsv
+      summary: Export organization-scoped operational metrics as CSV
+      parameters:
+        - {name: organizationId, in: query, required: true, schema: {type: string}}
+        - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date-time}}
+      responses:
+        "200":
+          description: CSV export of the allowlisted operational metrics
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+          content:
+            text/csv:
+              schema: {type: string}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {description: Invalid reporting period or inactive organization}
+  /analytics/operational:
+    get:
+      tags: [Analytics]
+      operationId: getOperationalAnalytics
+      summary: Read organization-scoped operational metrics for a bounded reporting period
+      parameters:
+        - {name: organizationId, in: query, required: true, schema: {type: string}}
+        - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date-time}}
+      responses:
+        "200":
+          description: Operational metrics scoped to the authorized organization and period
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenantId, organizationId, period, generatedAt, metrics]
+                properties:
+                  tenantId: {type: string}
+                  organizationId: {type: string}
+                  period: {type: object, properties: {from: {type: string, format: date-time}, to: {type: string, format: date-time}}}
+                  generatedAt: {type: string, format: date-time}
+                  metrics: {type: object, additionalProperties: {type: integer, minimum: 0}}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {description: Invalid reporting period or inactive organization}
+  /workflows:
+    get:
+      tags: [Workflow Automation]
+      operationId: listWorkflowDefinitions
+      summary: List workflow definitions in authorized organizations
+      responses:
+        "200": {description: Scoped workflow definitions}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      tags: [Workflow Automation]
+      operationId: createWorkflowDefinition
+      summary: Create an approval workflow definition
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/WorkflowDefinition"}
+      responses:
+        "201": {description: Workflow definition created}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /workflow-runs:
+    get:
+      tags: [Workflow Automation]
+      operationId: listWorkflowRuns
+      summary: List workflow runs in authorized organizations
+      responses:
+        "200": {description: Scoped workflow runs}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /workflows/{workflowId}/runs:
+    post:
+      tags: [Workflow Automation]
+      operationId: startWorkflowRun
+      summary: Start a run of an active workflow definition
+      parameters:
+        - {name: workflowId, in: path, required: true, schema: {type: string}}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/WorkflowRunStart"}
+      responses:
+        "201": {description: Workflow run started}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: Active workflow not found}
+  /workflow-tasks:
+    get:
+      tags: [Workflow Automation]
+      operationId: listWorkflowTasks
+      summary: List workflow approval tasks in authorized organizations
+      responses:
+        "200": {description: Scoped workflow tasks}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
 components:
   parameters:
     IdempotencyKey:
