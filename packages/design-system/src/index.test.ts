@@ -12,7 +12,7 @@ test("Button exposes native disabled and submit semantics",()=>{
 });
 
 test("TextField associates label, hint and validation feedback",()=>{
- const html=renderToStaticMarkup(createElement(TextField,{label:"Email address",type:"email",required:true,hint:"Work email only",error:"Email is invalid",value:"bad"}));
+ const html=renderToStaticMarkup(createElement(TextField,{label:"Email address",type:"email",required:true,hint:"Work email only",error:"Email is invalid",value:"bad",onChange:()=>{}}));
  assert.match(html,/<label[^>]*for="[^"]+"/);
  assert.match(html,/aria-invalid="true"/);
  assert.match(html,/aria-describedby="[^"]+-hint [^"]+-error"/);
@@ -21,7 +21,7 @@ test("TextField associates label, hint and validation feedback",()=>{
 });
 
 test("SelectField renders a labelled native select",()=>{
- const html=renderToStaticMarkup(createElement(SelectField,{label:"Country",value:"UG"},createElement("option",{value:"UG"},"Uganda")));
+ const html=renderToStaticMarkup(createElement(SelectField,{label:"Country",value:"UG",onChange:()=>{}},createElement("option",{value:"UG"},"Uganda")));
  assert.match(html,/<label[^>]*for="[^"]+"/);
  assert.match(html,/<select/);
  assert.match(html,/Uganda/);
