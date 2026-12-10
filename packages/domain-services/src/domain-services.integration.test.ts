@@ -5,7 +5,7 @@ import {MongoClient} from "mongodb";
 import {
  createWarehouse,recordStockMovement,reserveStock,commitReservation,
  createAccount,createFiscalPeriod,createPurchaseOrder,createInvoice,postJournalEntry,allocateInvoicePayment,
- registerPosTerminal,openCashierShift,closeCashierShift,completePosSale,refundPosSale,acceptOfflinePosCommand
+ registerPosTerminal,openCashierShift,closeCashierShift,completePosSale,refundPosSale,acceptOfflinePosCommand,ensureDomainServiceIndexes
 } from "./index.js";
 
 const uri=process.env.MONGODB_TEST_URI;
@@ -16,22 +16,7 @@ test("tenant-scoped Inventory, ERP and POS commands commit with idempotency and 
   await db.collection("idempotency_records").createIndex({tenantId:1,actorId:1,operation:1,key:1},{unique:true});
   await db.collection("outbox_events").createIndex({eventId:1},{unique:true});
   await db.collection("platform_events").createIndex({eventId:1},{unique:true});
-  await db.collection("inventory_warehouses").createIndex({tenantId:1,warehouseId:1},{unique:true});
-  await db.collection("inventory_stock_balances").createIndex({tenantId:1,warehouseId:1,sku:1},{unique:true});
-  await db.collection("inventory_stock_ledger").createIndex({tenantId:1,movementId:1,leg:1},{unique:true});
-  await db.collection("inventory_reservations").createIndex({tenantId:1,reservationId:1},{unique:true});
-  await db.collection("erp_accounts").createIndex({tenantId:1,accountCode:1},{unique:true});
-  await db.collection("erp_fiscal_periods").createIndex({tenantId:1,periodId:1},{unique:true});
-  await db.collection("erp_purchase_orders").createIndex({tenantId:1,orderNumber:1},{unique:true});
-  await db.collection("erp_invoices").createIndex({tenantId:1,invoiceId:1},{unique:true});
-  await db.collection("erp_journal_entries").createIndex({tenantId:1,entryNumber:1},{unique:true});
-  await db.collection("erp_payment_allocations").createIndex({tenantId:1,paymentId:1,invoiceId:1},{unique:true});
-  await db.collection("pos_terminals").createIndex({tenantId:1,terminalId:1},{unique:true});
-  await db.collection("pos_cashier_shifts").createIndex({tenantId:1,shiftId:1},{unique:true});
-  await db.collection("pos_cashier_shifts").createIndex({tenantId:1,terminalId:1},{unique:true,partialFilterExpression:{status:"open"}});
-  await db.collection("pos_sales").createIndex({tenantId:1,saleId:1},{unique:true});
-  await db.collection("pos_refunds").createIndex({tenantId:1,refundId:1},{unique:true});
-  await db.collection("pos_offline_commands").createIndex({tenantId:1,terminalId:1,sequence:1},{unique:true});
+  await ensureDomainServiceIndexes(db);
 
   const tenantId="tenant-a",actorId="user-a";
   await createWarehouse(db,{tenantId,warehouseId:"warehouse-a",code:"WH-A",name:"Main Warehouse",status:"active"},actorId);
