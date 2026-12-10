@@ -1,43 +1,37 @@
 # Zuri domain services
 
-This package implements the first transactional service layer for Inventory (6D), ERP (6B) and POS (6C). All commands are tenant-scoped, idempotent and execute domain writes, audit records and outbox writes in a MongoDB transaction. The current service boundary does not yet enforce organization/location-level scope; no public Fastify routes are registered until those scope contracts, ABAC resource attributes and authorization tests are added. It is a service foundation, not a production-complete business suite.
+This package implements the first transactional service/API increment for the Zuri OS business ecosystem. It is not a production-complete ERP, POS or business suite.
 
-## Inventory
+## Implemented service boundaries
 
-- Register tenant-scoped warehouses.
-- Record receipts, issues, adjustments and two-leg transfers in an append-only stock ledger.
-- Maintain on-hand, reserved and available projections with version checks and non-negative/available-stock invariants.
-- Reserve, commit/consume and release stock atomically; reservation and ledger writes are tenant scoped.
-- Emit versioned outbox events for stock movements and reservations.
+- **Inventory (6D):** tenant-scoped warehouses, append-only stock ledger, balance projections, receipts, issues, adjustments, transfers and reservations.
+- **ERP (6B):** accounts, fiscal periods, purchase orders/receipts, invoices, payment allocations and balanced journal posting.
+- **POS (6C):** terminals, cashier shifts, tender-reconciled sales, reservation consumption, partial refunds and sequenced offline command acceptance.
+- **CRM:** accounts, contacts, leads, opportunities, activities and stage changes.
+- **HR and Payroll:** employee, leave-request and payroll-run workflows.
+- **Payments and Commerce:** provider-neutral intents, event deduplication, refund requests, products and orders.
+- **Assets and Projects:** asset maintenance, tasks and time entries with approval decisions.
+- **Workflow automation:** workflow definitions, runs and assigned task decisions.
+- **Supply Chain:** shipment records and provider-neutral carrier tracking event ingestion.
 
-## ERP
+Commands use tenant-scoped idempotency and execute domain writes, audit events and outbox events in MongoDB transactions. Shared contracts are validated by Zod. The API route layer applies authenticated membership context and default-deny RBAC/ABAC organization/location scope. Business route definitions are mirrored in OpenAPI 3.1 and checked for route drift.
 
-- Register chart-of-account entries and non-overlapping fiscal periods.
-- Create purchase orders with line-total/tax reconciliation.
-- Create invoices with integer minor-unit subtotal/tax/total invariants.
-- Allocate invoice payments without overpayment.
-- Post balanced journal entries only to active accounts and open fiscal periods; journal posting is immutable and evented.
+## Runtime requirements
 
-## POS
+- Node.js 22 and the repository-pinned pnpm version.
+- MongoDB replica set for transactional writes and integration tests.
+- The package compiles to `dist/`; runtime imports must not resolve directly to TypeScript source.
+- `ensureDomainServiceIndexes` creates tenant-scoped unique indexes before API readiness.
+- Set `MONGODB_TEST_URI` to run the disposable replica-set integration suite.
 
-- Register terminals and enforce one open cashier shift per terminal.
-- Open/close cashier shifts with cash reconciliation.
-- Complete tender-reconciled sales, optionally committing the corresponding Inventory reservation in the same MongoDB transaction.
-- Process partial refunds with an atomic cumulative-refund cap.
-- Accept idempotent, sequenced offline command envelopes.
+## Not yet production accepted
 
-## Required production work
+- Full lot/serial/expiry, stocktake, costing and replenishment.
+- ERP AP/AR, tax, credit notes, bank reconciliation, period close and financial reporting.
+- POS receipts, payment capture/refund provider integration, device authentication and ordered offline replay UX.
+- Complete CRM, HR and payroll lifecycle, local employment/tax/legal validation and approval separation.
+- Live payment/carrier provider credentials, signature adapters, sandbox acceptance and reconciliation.
+- Workflow scheduling, retries, dead-letter controls, monitoring and operator runbooks.
+- Independent 6A.6 security, tenant isolation, backup/restore and production acceptance.
 
-- Add authenticated Fastify routes, OpenAPI contracts, RBAC/ABAC permissions and audit coverage for every command.
-- Add full lot/serial/expiry, inventory costing and replenishment workflows.
-- Add supplier/customer master data, AP/AR, tax, credit notes, bank reconciliation, period close and reporting.
-- Integrate payment-provider capture/refund, receipts and device authentication.
-- Implement ordered offline replay and conflict-resolution UX.
-- Add external event secret-manager integration, worker deployment, metrics, alerting and operator runbooks.
-- Complete the 6A.6 security, isolation, backup/restore and independent acceptance gates before production use.
-
-All database operations assume a MongoDB replica set. The integration test suite uses MONGODB_TEST_URI and a disposable test database. The cross-domain integration test passed in Actions run #805.
-
-## Supply-chain carrier event ingestion
-
-`ingestCarrierTrackingEvent` is a provider-neutral adapter boundary for verified carrier callbacks. A provider adapter must resolve the carrier account to the correct tenant and organization, verify the provider-specific signature using an approved secret manager, and only then call the service. The service independently binds the event to the shipment's tenant, organization, carrier and tracking number; uses the persisted shipment version for its compare-and-set update (never trusting a provider-supplied internal version), rejects out-of-order timestamps and enforces legal lifecycle transitions; requires proof-of-delivery for delivery; deduplicates provider event IDs; and commits the carrier event, shipment update, audit record and outbox event in one MongoDB transaction. No carrier-specific credentials, signature formats or live carrier network integration are included until a provider is selected.
+Keep modules disabled for real customer operations until their specific authorization, data-integrity, provider and operational gates pass.
