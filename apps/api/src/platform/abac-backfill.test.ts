@@ -6,8 +6,10 @@ test("ABAC backfill derives deduplicated permissions only from active roles and 
   const plan = buildAbacBackfillPlan({
     memberships: [
       { membershipId: "m-active", tenantId: "t-1", userId: "u-1", roleIds: ["r-a", "r-b"], status: "active" },
-      { membershipId: "m-suspended", tenantId: "t-1", userId: "u-2", roleIds: ["r-a"], status: "suspended" },
+      { membershipId: "m-invited", tenantId: "t-1", userId: "u-2", roleIds: ["r-a"], status: "invited" },
+      { membershipId: "m-suspended", tenantId: "t-1", userId: "u-4", roleIds: ["r-b"], status: "suspended" },
       { membershipId: "m-no-role", tenantId: "t-1", userId: "u-3", roleIds: ["missing"], status: "active" },
+      { membershipId: "m-revoked", tenantId: "t-1", userId: "u-5", roleIds: ["r-a"], status: "revoked" },
     ],
     roles: [
       { tenantId: "t-1", roleId: "r-a", permissionKeys: ["tenant.read", "tenant.write", "tenant.read"], status: "active" },
@@ -16,8 +18,8 @@ test("ABAC backfill derives deduplicated permissions only from active roles and 
     ],
     platformGrants: [],
   });
-  assert.equal(plan.policies.length, 1);
-  const policy = plan.policies[0];
+  assert.equal(plan.policies.length, 3);
+  const policy = plan.policies.find((item) => item.key === "membership-role:m-active");
   assert.ok(policy);
   assert.deepEqual(policy, {
     tenantId: "t-1",
@@ -25,12 +27,15 @@ test("ABAC backfill derives deduplicated permissions only from active roles and 
     key: "membership-role:m-active",
     effect: "allow",
     priority: 0,
-    subject: { userId: "u-1" },
+    subject: { userId: "u-1", membershipId: "m-active" },
     resource: {},
     actions: ["reports.read", "tenant.read", "tenant.write"],
     conditions: {},
   });
   assert.equal(plan.skippedMemberships, 2);
+  assert.ok(plan.policies.some((item) => item.key === "membership-role:m-invited"));
+  assert.ok(plan.policies.some((item) => item.key === "membership-role:m-suspended"));
+  assert.ok(!plan.policies.some((item) => item.key === "membership-role:m-revoked"));
 });
 
 test("ABAC backfill scopes active platform grants and skips inactive or empty grants", () => {

@@ -8,7 +8,7 @@ export async function upsertPolicy(db:Db,tenantId:string,actorId:string,input:un
  await coreCollections(db).policies.updateOne({tenantId,key:d.key},{$set:{...d,status:"active",updatedAt:now,updatedBy:actorId},$setOnInsert:{tenantId,policyId,createdAt:now,createdBy:actorId}},{upsert:true,...(session?{session}:{})});
  return coreCollections(db).policies.findOne({tenantId,key:d.key},session?{session}:{});
 }
-export async function deactivatePolicy(db:Db,tenantId:string,key:string,actorId:string){
- const r=await coreCollections(db).policies.updateOne({tenantId,key},{$set:{status:"inactive",updatedAt:new Date(),updatedBy:actorId}});
+export async function deactivatePolicy(db:Db,tenantId:string,key:string,actorId:string,session?:ClientSession){
+ const r=await coreCollections(db).policies.updateOne({tenantId,key},{$set:{status:"inactive",updatedAt:new Date(),updatedBy:actorId}},session?{session}:{});
  if(!r.matchedCount)throw new Error("POLICY_NOT_FOUND");
 }

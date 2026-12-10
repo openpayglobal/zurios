@@ -23,7 +23,7 @@ export interface AbacBackfillPolicy {
   key: string;
   effect: "allow";
   priority: 0;
-  subject: { userId: string };
+  subject: { userId: string; membershipId?: string };
   resource: Record<string, string>;
   actions: string[];
   conditions: Record<string, never>;
@@ -53,7 +53,7 @@ export function buildAbacBackfillPlan(input: {
   const policies: AbacBackfillPolicy[] = [];
   let skippedMemberships = 0;
   for (const membership of input.memberships) {
-    if (membership.status !== "active" || !membership.membershipId || !membership.tenantId || !membership.userId) {
+    if (!["active","invited","suspended"].includes(membership.status) || !membership.membershipId || !membership.tenantId || !membership.userId) {
       skippedMemberships++;
       continue;
     }
@@ -68,7 +68,7 @@ export function buildAbacBackfillPlan(input: {
       key: "membership-role:" + membership.membershipId,
       effect: "allow",
       priority: 0,
-      subject: { userId: membership.userId },
+      subject: { userId: membership.userId, membershipId: membership.membershipId },
       resource: {},
       actions,
       conditions: {},

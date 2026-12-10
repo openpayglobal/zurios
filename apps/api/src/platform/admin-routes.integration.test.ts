@@ -63,11 +63,26 @@ test("administration workspace enforces invitation, two-person approval and brea
    {grantId:"operator-grant-a",userId:"operator-a",permissionKeys:["platform.tenants.read","platform.tenants.provision","platform.tenants.lifecycle.request","platform.tenants.lifecycle.approve","platform.approvals.read","platform.approvals.approve"],status:"active",validFrom:now,createdAt:now,updatedAt:now,createdBy:"test",reason:"Integration test platform operator grant."},
    {grantId:"operator-grant-b",userId:"operator-b",permissionKeys:["platform.tenants.read","platform.tenants.provision","platform.tenants.lifecycle.request","platform.tenants.lifecycle.approve","platform.approvals.read","platform.approvals.approve"],status:"active",validFrom:now,createdAt:now,updatedAt:now,createdBy:"test",reason:"Integration test platform operator grant."}
   ]);
+  const tenantAllowPolicies=permissionKeys.flatMap((action,index)=>["operator-a","operator-b"].filter(userId=>action!=="platform.configuration.read").map(userId=>({tenantId:"tenant-a",policyId:"tenant-"+userId+"-"+index,key:"tenant-"+userId+"-"+index,effect:"allow",priority:0,subject:{userId},resource:{},actions:[action],conditions:{},status:"active"})));
+  tenantAllowPolicies.push({tenantId:"tenant-a",policyId:"emergency-route",key:"emergency-route",effect:"allow",priority:0,subject:{userId:"emergency-user"},resource:{},actions:["platform.sessions.revoke"],conditions:{},status:"active"});
+  const platformPermissions=["platform.tenants.read","platform.tenants.provision","platform.tenants.lifecycle.request","platform.tenants.lifecycle.approve","platform.approvals.read","platform.approvals.approve"];
+  const platformAllowPolicies=platformPermissions.filter(action=>action!=="platform.tenants.read").flatMap((action,index)=>["operator-a","operator-b"].map(userId=>({tenantId:"platform",policyId:"platform-"+userId+"-"+index,key:"platform-"+userId+"-"+index,effect:"allow",priority:0,subject:{userId},resource:{resourceType:"platform_admin"},actions:[action],conditions:{},status:"active"})));
+  await db.collection("policies").insertMany([...tenantAllowPolicies,...platformAllowPolicies]);
   await app.register(platformRoutes(db,config));
   await app.register(adminRoutes(db,config));
   await app.ready();
   const operatorA=await token("operator-a","membership-a","session-a");
   const operatorB=await token("operator-b","membership-b","session-b");
+
+  const noTenantAllow=await app.inject({method:"GET",url:"/platform/admin/configuration",headers:{authorization:"Bearer "+operatorA}});
+  assert.equal(noTenantAllow.statusCode,403);
+  assert.equal(noTenantAllow.json().error,"ABAC_POLICY_NO_MATCHING_ALLOW");
+  await db.collection("policies").insertMany(["operator-a","operator-b"].map(userId=>({tenantId:"tenant-a",policyId:"tenant-config-read-"+userId,key:"tenant-config-read-"+userId,effect:"allow",priority:0,subject:{userId},resource:{},actions:["platform.configuration.read"],conditions:{},status:"active"})));
+
+  const noPlatformAllow=await app.inject({method:"GET",url:"/platform/admin/access-requests?status=pending",headers:{authorization:"Bearer "+operatorA}});
+  assert.equal(noPlatformAllow.statusCode,403);
+  assert.equal(noPlatformAllow.json().error,"ABAC_POLICY_NO_MATCHING_ALLOW");
+  await db.collection("policies").insertMany(["operator-a","operator-b"].map(userId=>({tenantId:"platform",policyId:"platform-tenants-read-"+userId,key:"platform-tenants-read-"+userId,effect:"allow",priority:0,subject:{userId},resource:{resourceType:"platform_admin"},actions:["platform.tenants.read"],conditions:{},status:"active"})));
 
   const overview=await app.inject({method:"GET",url:"/platform/admin/overview",headers:{authorization:"Bearer "+operatorA}});
   assert.equal(overview.statusCode,200);

@@ -37,6 +37,7 @@ test("invitation acceptance and password login use active tenant membership", {s
   await db.collection("memberships").updateOne({membershipId:futureMembership.membershipId},{$set:{validFrom:new Date(Date.now()+60_000)}});
   const platformGrant={grantId:"pog-"+randomUUID(),userId:user.userId,permissionKeys:["platform.tenants.read","platform.tenants.provision"],status:"active",reason:"Integration test platform operator access grant",createdBy:"test",createdAt:new Date(),updatedAt:new Date(),validFrom:new Date()};
   await db.collection("platform_operator_grants").insertOne(platformGrant);
+  await db.collection("policies").insertOne({tenantId:"platform",policyId:"platform-operator-"+platformGrant.grantId,key:"platform-operator:"+platformGrant.grantId,effect:"allow",priority:0,subject:{userId:user.userId},resource:{resourceType:"platform_admin"},actions:platformGrant.permissionKeys,conditions:{},status:"active"});
   const cfg={issuer:"https://identity.example.test",audience:"zuri-api-test",jwtSecret:randomBytes(32).toString("base64url"),accessTokenTtlSeconds:900,sessionTtlSeconds:3600,mfaEncryptionKey:randomBytes(32).toString("base64"),accessRequestsEnabled:true,accessRequestsPrivacyNoticeUrl:"https://example.test/privacy"};
   const workspaceLogin=await login(db,cfg,{email:"AUTH@example.test",password,ipHash:"integration"});
   assert.equal(workspaceLogin.mfaRequired,false);

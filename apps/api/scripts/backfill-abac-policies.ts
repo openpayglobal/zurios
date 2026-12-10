@@ -8,7 +8,7 @@ const db = await connectMongo();
 try {
   const collections = coreCollections(db);
   const [memberships, roles, platformGrants] = await Promise.all([
-    collections.memberships.find({ status: "active" }).toArray(),
+    collections.memberships.find({ status: { $in: ["active", "invited", "suspended"] } }).toArray(),
     collections.roles.find({ status: "active" }).toArray(),
     db.collection("platform_operator_grants").find({ status: "active" }).toArray(),
   ]);
