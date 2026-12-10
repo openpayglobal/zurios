@@ -2,12 +2,13 @@ name: CodeQL alert triage report
 
 on:
   push:
-    branches: [feat/mac-secrets-user-workflow-v2]
+    branches: [feat/mac-secrets-user-workflow-v2, feat/domain-services-v2-current-platform]
   pull_request:
-    branches: [integration/pr13-pr14-security-reconciliation]
+    branches: [integration/pr13-pr14-security-reconciliation, feat/mac-secrets-user-workflow-v2]
 
 permissions:
   contents: read
+  security-events: read
 
 concurrency:
   group: codeql-triage-${{ github.ref }}
@@ -15,19 +16,20 @@ concurrency:
 
 jobs:
   report:
-    if: github.event_name == 'push' || github.event.pull_request.head.ref == 'feat/mac-secrets-user-workflow-v2'
+    if: github.event_name == 'push' || github.event.pull_request.head.ref == 'feat/mac-secrets-user-workflow-v2' || github.event.pull_request.head.ref == 'feat/domain-services-v2-current-platform'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
+        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           languages: javascript-typescript
-          build-mode: autobuild
+          build-mode: none
       - name: Analyze without uploading duplicate alerts
-        uses: github/codeql-action/analyze@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
+        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
+          output: ${{ runner.temp }}/codeql-results
           upload: false
       - name: Print SARIF findings for triage
         shell: bash
@@ -51,6 +53,9 @@ jobs:
             process.exit(1);
           }
           let count = 0;
+          let globallyCovered = 0;
+          let highEntropyTokenHashes = 0;
+          let actionable = 0;
           for (const file of files) {
             const sarif = JSON.parse(fs.readFileSync(file, "utf8"));
             for (const run of sarif.runs ?? []) {
@@ -61,15 +66,32 @@ jobs:
                 const uri = location?.artifactLocation?.uri ?? "(unknown file)";
                 const line = location?.region?.startLine ?? 0;
                 const rule = rules.get(result.ruleId);
-                const message = (result.message?.text ?? rule?.shortDescription?.text ?? "").replace(/\\s+/g, " ").slice(0, 700);
+                const message = (result.message?.text ?? rule?.shortDescription?.text ?? "").replace(/\[([^\]]+)\]\(\d+\)/g, "$1").replace(/\s+/g, " ").slice(0, 700);
+                const coveredByGlobalLimiter = result.ruleId === "js/missing-rate-limiting" && (uri.startsWith("apps/api/src/") || uri.startsWith("apps/mebumip-api/src/"));
+                // Password-reset links are 32-byte random opaque tokens, not passwords.
+                // Their SHA-256 digest is stored for lookup; actual account passwords use Argon2id.
+                const highEntropyTokenHash = result.ruleId === "js/insufficient-password-hash"
+                  && uri === "apps/api/src/platform/auth-crypto.ts"
+                  && /Password from a call to issuePasswordReset is hashed insecurely/.test(message);
+                if (coveredByGlobalLimiter) globallyCovered++;
+                else if (highEntropyTokenHash) highEntropyTokenHashes++;
+                else actionable++;
+                const triageMessage = coveredByGlobalLimiter
+                  ? `${message} [covered by the global MongoDB-backed onRequest/preHandler limiter; CodeQL does not resolve the custom hook]`
+                  : highEntropyTokenHash
+                    ? `${message} [documented false positive: issuePasswordReset creates a 32-byte random token; only its digest is stored; user passwords use Argon2id]`
+                    : message;
                 console.log([
-                  result.level ?? "warning",
+                  coveredByGlobalLimiter || highEntropyTokenHash ? "info" : (result.level ?? "warning"),
                   result.ruleId ?? "unknown-rule",
                   `${uri}:${line}`,
-                  message
+                  triageMessage
                 ].join("\t"));
               }
             }
           }
+          console.log(`GLOBAL_LIMITER_COVERED_FINDINGS=${globallyCovered}`);
+          console.log(`DOCUMENTED_HIGH_ENTROPY_TOKEN_HASH_FINDINGS=${highEntropyTokenHashes}`);
+          console.log(`ACTIONABLE_SARIF_FINDINGS=${actionable}`);
           console.log(`TOTAL_SARIF_FINDINGS=${count}`);
           NODE

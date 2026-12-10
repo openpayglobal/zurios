@@ -4,6 +4,13 @@ The versioned API contract is maintained at [docs/api/mebumip-openapi.yaml](../.
 
 Fastify API workspace for Zuri MeBuMIP.
 
+## Runtime and deployment entrypoints
+
+- Local development runs through `src/dev.ts`, which starts the exported Fastify application on `API_HOST` / `API_PORT`.
+- Vercel uses `api/[...path].ts` as the serverless HTTP adapter and `vercel.json` to route requests to it. The application module does not open a long-lived listener inside a serverless function.
+- MongoDB connection, replica-set validation and index initialization are lazy and guarded before application routes. `/health/live` remains independent; `/health/ready` performs initialization and reports 503 until the database and required Production runtime secrets are ready.
+- A successful Vercel build does not establish runtime readiness. Verify both health endpoints and authenticated routes against the exact deployed commit.
+
 ## Local configuration
 
 - `MONGODB_URI`: MongoDB connection URI.

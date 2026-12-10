@@ -2,17 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-test("MongoDB-backed auth, invitation lifecycle and tenant isolation", { skip: !process.env.MONGODB_URI }, async (t) => {
+const mongoUri = process.env.MONGODB_TEST_URI ?? process.env.MONGODB_URI;
+
+test("MongoDB-backed auth, invitation lifecycle and tenant isolation", { skip: !mongoUri }, async (t) => {
   process.env.NODE_ENV = "test";
   process.env.PLATFORM_BOOTSTRAP_TOKEN = "mebumip-integration-bootstrap-token-2026";
   process.env.MFA_ENCRYPTION_KEY = "b".repeat(64);
   process.env.AUDIT_SIGNING_KEY = "mebumip-integration-audit-signing-key";
 
-  const [{ default: Fastify }, { MongoClient, ObjectId }, { ensureMeBuMIPIndexes }, { registerAuthRoutes }, { registerTenantMemberRoutes }, { registerAdminRoutes }, { registerDatabaseRateLimit }, { generateTotpCode }, { appendAuditEvent, verifyAuditEvent }, { getTestMailOutbox, clearTestMailOutbox }] = await Promise.all([
+  const [{ default: Fastify }, { MongoClient, ObjectId }, { ensureMeBuMIPIndexes }, { registerAuthRoutes }, { registerTenantMemberRoutes }, { registerAdminRoutes }, { registerDatabaseRateLimit }, { generateTotpCode, verifyTotp, decryptMfaSecret, normalizeMfaRecoveryCode }, { appendAuditEvent, verifyAuditEvent, hashToken }, { getTestMailOutbox, clearTestMailOutbox }] = await Promise.all([
     import("fastify"), import("mongodb"), import("./database.js"), import("./auth.js"),
     import("./tenant-members.js"), import("./admin.js"), import("./rate-limit.js"), import("./mfa.js"), import("./security.js"), import("./mail.js"),
   ]);
-  const client = new MongoClient(process.env.MONGODB_URI!);
+  const client = new MongoClient(mongoUri!);
   await client.connect();
   const db = client.db("mebumip_integration_" + randomUUID().replaceAll("-", ""));
   await ensureMeBuMIPIndexes(db);
@@ -44,6 +46,7 @@ test("MongoDB-backed auth, invitation lifecycle and tenant isolation", { skip: !
   assert.ok(csrfCookie);
   const cookieMe = await app.inject({ method: "GET", url: "/v1/auth/me", headers: { cookie: cookieHeader } });
   assert.equal(cookieMe.statusCode, 200);
+  assert.equal(cookieMe.json().userId, bootstrap.json().userId);
   const cookieCsrfDenied = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers: { cookie: cookieHeader }, payload: { code: "000000" } });
   assert.equal(cookieCsrfDenied.statusCode, 401);
   const cookieCsrfMissingOrigin = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers: { cookie: cookieHeader, "x-csrf-token": decodeURIComponent(csrfCookie) }, payload: { code: "000000" } });
@@ -66,10 +69,19 @@ test("MongoDB-backed auth, invitation lifecycle and tenant isolation", { skip: !
 
   const setup = await app.inject({ method: "POST", url: "/v1/auth/mfa/setup", headers, payload: { currentPassword: "Integration-Owner-Password-2026!" } });
   assert.equal(setup.statusCode, 200);
-  const enabled = await app.inject({ method: "POST", url: "/v1/auth/mfa/enable", headers, payload: { code: generateTotpCode(setup.json().secret) } });
+  const setupTotpCode = generateTotpCode(setup.json().secret);
+  assert.equal(verifyTotp(setup.json().secret, setupTotpCode), true);
+  const enabled = await app.inject({ method: "POST", url: "/v1/auth/mfa/enable", headers, payload: { code: setupTotpCode } });
   assert.equal(enabled.statusCode, 200);
-  const cookieStepUp = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers: { cookie: cookieHeader, "x-csrf-token": decodeURIComponent(csrfCookie), origin: "http://localhost:5174" }, payload: { code: generateTotpCode(setup.json().secret) } });
-  assert.equal(cookieStepUp.statusCode, 200);
+  const persistedMfaUser = await db.collection("users").findOne({ _id: new ObjectId(bootstrap.json().userId) }, { projection: { mfaSecretEncrypted: 1 } });
+  assert.equal(typeof persistedMfaUser?.mfaSecretEncrypted, "string");
+  const persistedMfaSecret = decryptMfaSecret(persistedMfaUser!.mfaSecretEncrypted as string);
+  assert.equal(persistedMfaSecret, setup.json().secret);
+  const nextTotpStep = Math.floor(Date.now() / 30_000) + 1;
+  const stepUpTotpCode = generateTotpCode(persistedMfaSecret, nextTotpStep * 30_000);
+  assert.equal(verifyTotp(persistedMfaSecret, stepUpTotpCode), true);
+  const cookieStepUp = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers: { cookie: cookieHeader, "x-csrf-token": decodeURIComponent(csrfCookie), origin: "http://localhost:5174" }, payload: { code: stepUpTotpCode } });
+  assert.equal(cookieStepUp.statusCode, 200, JSON.stringify(cookieStepUp.json()));
   const macMembers = await app.inject({ method: "GET", url: "/v1/mac/tenants/" + String(tenant._id) + "/members", headers });
   assert.equal(macMembers.statusCode, 200);
   const protectedTenantOwner = await app.inject({ method: "PATCH", url: "/v1/mac/tenants/" + String(tenant._id) + "/members/" + bootstrap.json().userId, headers, payload: { role: "viewer" } });
@@ -82,8 +94,10 @@ test("MongoDB-backed auth, invitation lifecycle and tenant isolation", { skip: !
   const macTenantInviteRevoke = await app.inject({ method: "DELETE", url: "/v1/mac/tenants/" + String(tenant._id) + "/invitations/" + macTenantInvite.json().invitationId, headers });
   assert.equal(macTenantInviteRevoke.statusCode, 204);
   const recoveryCode = enabled.json().recoveryCodes[0] as string;
+  const storedRecoveryUser = await db.collection("users").findOne({ _id: new ObjectId(bootstrap.json().userId) }, { projection: { mfaRecoveryCodeHashes: 1 } });
+  assert.ok(Array.isArray(storedRecoveryUser?.mfaRecoveryCodeHashes) && storedRecoveryUser.mfaRecoveryCodeHashes.includes(hashToken(normalizeMfaRecoveryCode(recoveryCode))));
   const stepUp = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers, payload: { recoveryCode } });
-  assert.equal(stepUp.statusCode, 200);
+  assert.equal(stepUp.statusCode, 200, JSON.stringify(stepUp.json()));
   const replay = await app.inject({ method: "POST", url: "/v1/auth/step-up", headers, payload: { recoveryCode } });
   assert.equal(replay.statusCode, 403);
 

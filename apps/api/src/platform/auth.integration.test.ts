@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import {randomBytes,randomUUID} from "node:crypto";
 import {MongoClient} from "mongodb";
 import Fastify from "fastify";
-import {provisionTenant,setTenantStatus,createUser,createMembership,runCoreMigrations} from "@zuri/core-platform";
+import {provisionTenant,setTenantStatus,createUser,createMembership,runCoreMigrations,platformPermissionsForUser} from "@zuri/core-platform";
 import {issueInvitation,acceptInvitation,login,beginMfaEnrollment,confirmMfaEnrollment,verifyMfaLogin,disableMfa,refreshLogin,issuePasswordReset,resetPassword,logout,selectWorkspace,switchWorkspace} from "./auth-service.js";
 import {totpCode} from "./auth-crypto.js";
+import {verifySessionAccessToken} from "./session-token.js";
 import {authRoutes} from "./auth-routes.js";
 import {adminRoutes} from "./admin-routes.js";
 const uri=process.env.MONGODB_TEST_URI;
@@ -36,6 +37,7 @@ test("invitation acceptance and password login use active tenant membership", {s
   await db.collection("memberships").updateOne({membershipId:futureMembership.membershipId},{$set:{validFrom:new Date(Date.now()+60_000)}});
   const platformGrant={grantId:"pog-"+randomUUID(),userId:user.userId,permissionKeys:["platform.tenants.read","platform.tenants.provision"],status:"active",reason:"Integration test platform operator access grant",createdBy:"test",createdAt:new Date(),updatedAt:new Date(),validFrom:new Date()};
   await db.collection("platform_operator_grants").insertOne(platformGrant);
+  await db.collection("policies").insertOne({tenantId:"platform",policyId:"platform-operator-"+platformGrant.grantId,key:"platform-operator:"+platformGrant.grantId,effect:"allow",priority:0,subject:{userId:user.userId},resource:{resourceType:"platform_admin"},actions:platformGrant.permissionKeys,conditions:{},status:"active"});
   const cfg={issuer:"https://identity.example.test",audience:"zuri-api-test",jwtSecret:randomBytes(32).toString("base64url"),accessTokenTtlSeconds:900,sessionTtlSeconds:3600,mfaEncryptionKey:randomBytes(32).toString("base64"),accessRequestsEnabled:true,accessRequestsPrivacyNoticeUrl:"https://example.test/privacy"};
   const workspaceLogin=await login(db,cfg,{email:"AUTH@example.test",password,ipHash:"integration"});
   assert.equal(workspaceLogin.mfaRequired,false);
@@ -66,9 +68,12 @@ test("invitation acceptance and password login use active tenant membership", {s
   const currentWorkspaceSession=await db.collection("sessions").findOne({sessionId:switched.sessionId,tenantId:tenant.tenantId});
   assert.equal(currentWorkspaceSession?.revokedAt,undefined);
 
-  const platformChoice=workspaceLogin.workspaces.find(choice=>choice.tenantId==="platform");
+  const platformSelectionLogin=await login(db,cfg,{email:"AUTH@example.test",password,ipHash:"integration"});
+  assert.equal(platformSelectionLogin.mfaRequired,false);
+  if(platformSelectionLogin.mfaRequired||!("workspaceSelectionRequired" in platformSelectionLogin)||!platformSelectionLogin.workspaceSelectionRequired)throw new Error("Expected a fresh workspace selection");
+  const platformChoice=platformSelectionLogin.workspaces.find(choice=>choice.tenantId==="platform");
   assert.ok(platformChoice);
-  const platformSession=await selectWorkspace(db,cfg,workspaceLogin.selectionToken,"platform");
+  const platformSession=await selectWorkspace(db,cfg,platformSelectionLogin.selectionToken,"platform");
   const platformSessionDoc=await db.collection("sessions").findOne({tenantId:"platform",sessionId:platformSession.sessionId,membershipId:"platform"});
   assert.ok(platformSessionDoc);
   const platformRefreshed=await refreshLogin(db,cfg,"platform",platformSession.sessionId,platformSession.refreshToken);
@@ -86,8 +91,8 @@ test("invitation acceptance and password login use active tenant membership", {s
   const refreshed=await refreshLogin(db,cfg,tenant.tenantId,result.sessionId,result.refreshToken);
   assert.ok(refreshed.accessToken);assert.ok(refreshed.refreshToken);
 
-  const enrollment=await beginMfaEnrollment(db,user.userId,cfg);
-  const recovery=await confirmMfaEnrollment(db,user.userId,totpCode(enrollment.secret),cfg);
+  const enrollment=await beginMfaEnrollment(db,user.userId,password,cfg);
+  const recovery=await confirmMfaEnrollment(db,user.userId,password,totpCode(enrollment.secret),cfg);
   assert.equal(recovery.recoveryCodes.length,10);
   const neutralMfaAttempt=await login(db,cfg,{email:"auth@example.test",password,ipHash:"integration"});
   if(!neutralMfaAttempt.mfaRequired)throw new Error("Expected workspace-neutral MFA challenge");
@@ -115,6 +120,7 @@ test("invitation acceptance and password login use active tenant membership", {s
   const reset=await issuePasswordReset(db,"auth@example.test");
   assert.ok(reset);
   const newPassword=randomBytes(24).toString("base64url");
+  await assert.rejects(()=>resetPassword(db,user.userId,"invalid-"+reset!.token,newPassword),/PASSWORD_RESET_INVALID_OR_EXPIRED/);
   await resetPassword(db,user.userId,reset!.token,newPassword);
   const oldSession=await db.collection("sessions").findOne({tenantId:tenant.tenantId,sessionId:third.sessionId});
   assert.ok(oldSession?.revokedAt);
@@ -187,31 +193,71 @@ test("invitation acceptance and password login use active tenant membership", {s
 
 
 
+  const platformMfaEnrollment=await beginMfaEnrollment(db,user.userId,newPassword,cfg);
+  const platformMfaConfirmation=await confirmMfaEnrollment(db,user.userId,newPassword,totpCode(platformMfaEnrollment.secret),cfg);
   const platformLogin=await login(db,cfg,{email:"auth@example.test",password:newPassword,ipHash:"integration"});
-  if(platformLogin.mfaRequired||!platformLogin.workspaceSelectionRequired)throw new Error("Expected workspace selection for platform operator");
-  const platformLoginSession=await selectWorkspace(db,cfg,platformLogin.selectionToken,"platform");
+  if(!platformLogin.mfaRequired)throw new Error("Expected MFA challenge for privileged platform operator");
+  const verifiedPlatformLogin=await verifyMfaLogin(db,cfg,platformLogin.challengeToken,platformMfaConfirmation.recoveryCodes[0]!);
+  if(!("workspaceSelectionRequired" in verifiedPlatformLogin)||!verifiedPlatformLogin.workspaceSelectionRequired)throw new Error("Expected workspace selection after MFA");
+  const platformLoginSession=await selectWorkspace(db,cfg,verifiedPlatformLogin.selectionToken,"platform");
+  const verifiedPlatformAccess=await verifySessionAccessToken(platformLoginSession.accessToken,cfg).catch(error=>{
+    throw new Error(`Platform access token verification failed: ${error instanceof Error?error.message:"unknown"}`);
+  });
+  const platformSessionForAuth=await db.collection("sessions").findOne({
+    tenantId:"platform",sessionId:platformLoginSession.sessionId,userId:user.userId,membershipId:"platform",
+    revokedAt:{$exists:false},expiresAt:{$gt:new Date()},
+  });
+  const platformPermissionsForAuth=await platformPermissionsForUser(db,user.userId,new Date());
+  if(!platformSessionForAuth||!platformPermissionsForAuth.length||verifiedPlatformAccess.payload.sub!==user.userId||
+    verifiedPlatformAccess.payload.tenantId!=="platform"||verifiedPlatformAccess.payload.membershipId!=="platform"||
+    verifiedPlatformAccess.payload.sessionId!==platformLoginSession.sessionId){
+    throw new Error(`Platform auth preconditions failed: session=${Boolean(platformSessionForAuth)} permissions=${platformPermissionsForAuth.length} claims=${JSON.stringify(verifiedPlatformAccess.payload)}`);
+  }
+  const platformMeBeforeStepUp=await app.inject({method:"GET",url:"/auth/me",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
+  if(platformMeBeforeStepUp.statusCode!==200)throw new Error(`Platform auth middleware rejected a verified session: ${platformMeBeforeStepUp.statusCode} ${platformMeBeforeStepUp.body}`);
+  const platformStepUp=await app.inject({method:"POST",url:"/auth/mfa/step-up",headers:{authorization:"Bearer "+platformLoginSession.accessToken},payload:{password:newPassword,code:platformMfaConfirmation.recoveryCodes[1]!}});
+  if(platformStepUp.statusCode!==200){
+    const failedStepUp=await db.collection("audit_events").find({tenantId:"platform",action:"auth.mfa.step_up.failed"}).sort({occurredAt:-1}).limit(1).next();
+    throw new Error(`Platform MFA step-up failed: status=${platformStepUp.statusCode} body=${platformStepUp.body} auditReason=${JSON.stringify(failedStepUp?.metadata??null)}`);
+  }
   const platformMe=await app.inject({method:"GET",url:"/auth/me",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
   assert.equal(platformMe.statusCode,200);
   assert.equal(platformMe.json().principal.tenantId,"platform");
+  assert.equal(platformMe.json().principal.userId,user.userId);
+  assert.ok(platformMe.json().principal.platformPermissions.includes("platform.tenants.read"));
+  assert.ok(await db.collection("tenants").findOne({tenantId:tenant.tenantId,status:"active"}));
+  assert.ok(await db.collection("memberships").findOne({tenantId:tenant.tenantId,userId:user.userId,status:"active"}));
+  const steppedUpPlatformSession=await db.collection("sessions").findOne({tenantId:"platform",sessionId:platformLoginSession.sessionId,userId:user.userId});
+  assert.ok(steppedUpPlatformSession?.mfaStepUpAt instanceof Date);
+  assert.ok(steppedUpPlatformSession?.mfaStepUpExpiresAt instanceof Date);
   const macQueue=await app.inject({method:"GET",url:"/platform/admin/access-requests?status=pending",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
-  assert.equal(macQueue.statusCode,200);
+  assert.equal(macQueue.statusCode,200,macQueue.body);
   const queuedAccessRequest=macQueue.json().data.find((item:any)=>item.emailNormalized==="prospective@example.test");
   assert.ok(queuedAccessRequest);
   const membershipsBeforeReview=await db.collection("memberships").countDocuments({userId:user.userId});
   const reviewedAccessRequest=await app.inject({method:"PATCH",url:"/platform/admin/access-requests/"+queuedAccessRequest.requestId,headers:{authorization:"Bearer "+platformLoginSession.accessToken,"idempotency-key":"access-review-0001"},payload:{status:"approved",reason:"Approved for follow-up after organization verification."}});
-  assert.equal(reviewedAccessRequest.statusCode,200);
+  assert.equal(reviewedAccessRequest.statusCode,200,reviewedAccessRequest.body);
   assert.equal(await db.collection("memberships").countDocuments({userId:user.userId}),membershipsBeforeReview);
   const repeatedReview=await app.inject({method:"PATCH",url:"/platform/admin/access-requests/"+queuedAccessRequest.requestId,headers:{authorization:"Bearer "+platformLoginSession.accessToken,"idempotency-key":"access-review-0001"},payload:{status:"approved",reason:"Approved for follow-up after organization verification."}});
   assert.equal(repeatedReview.statusCode,200);
   assert.equal(await db.collection("memberships").countDocuments({userId:user.userId}),membershipsBeforeReview);
 
   const platformSwitch=await app.inject({method:"POST",url:"/auth/workspace/switch",headers:{authorization:"Bearer "+platformLoginSession.accessToken},payload:{tenantId:tenant.tenantId}});
-  assert.equal(platformSwitch.statusCode,200);
+  assert.equal(platformSwitch.statusCode,200,platformSwitch.body);
   const oldPlatformMe=await app.inject({method:"GET",url:"/auth/me",headers:{authorization:"Bearer "+platformLoginSession.accessToken}});
   assert.equal(oldPlatformMe.statusCode,401);
   const routeLogin=await app.inject({method:"POST",url:"/auth/login",payload:{email:"auth@example.test",password:newPassword,tenantSlug:tenant.slug}});
   assert.equal(routeLogin.statusCode,200);
-  const routeBody=routeLogin.json() as {accessToken:string;sessionId:string};
+  const routeLoginChallenge=routeLogin.json() as {mfaRequired:boolean;challengeToken:string};
+  assert.equal(routeLoginChallenge.mfaRequired,true);
+  assert.ok(routeLoginChallenge.challengeToken);
+  const routeMfaVerify=await app.inject({method:"POST",url:"/auth/mfa/verify",payload:{
+    challengeToken:routeLoginChallenge.challengeToken,
+    code:platformMfaConfirmation.recoveryCodes[2]!,
+  }});
+  assert.equal(routeMfaVerify.statusCode,200,routeMfaVerify.body);
+  const routeBody=routeMfaVerify.json() as {accessToken:string;sessionId:string};
+  assert.ok(routeBody.accessToken);
   const me=await app.inject({method:"GET",url:"/auth/me",headers:{authorization:"Bearer "+routeBody.accessToken}});
   assert.equal(me.statusCode,200);
   assert.equal(me.json().principal.userId,user.userId);

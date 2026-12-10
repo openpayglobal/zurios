@@ -156,3 +156,36 @@ The API preview was inspected directly, exposing additional type-checking failur
 ## 9. Change log
 
 - 2026-11-20: Initial evidence-based integration and acceptance plan authored from the current PR comparison, changed-file inventory, audit implementation review and CI/deployment status.
+
+
+## 30 November 2026 — PR #18 integration follow-up
+
+PR #18 (`feat/mac-secrets-user-workflow-v2`) is a stacked candidate based on the PR #15 integration branch. It now includes the customer workspace/MAC infrastructure work and the latest Meta provider foundation ported from PR #14: Graph API transport, OAuth state, token vault, connection lifecycle, Page/Instagram asset discovery, routes, tests, indexes and OpenAPI contracts. Meta runtime configuration is delivered by MAC and resolved per request after the MAC refresh hook; the customer workspace starts OAuth only after MFA step-up.
+
+This reduces the feature gap between PR #14 and the PR #18 candidate, but it is **not a full branch-history merge**. PR #14 head `6053a9c1c60633334ec9dbce04b44fc1bae6eacc` and PR #15 base `51e0522de06631519ebe41c25342f339d60090d` have diverged substantially (GitHub compare reported 387 commits ahead and 48 behind from that comparison direction). The ported files must still be reviewed against all other PR #14 changes, especially authentication/MFA, CSRF, audit chain, membership validity, database indexes and core-platform service changes. Do not interpret a matching file path or green GitHub mergeability flag as semantic equivalence.
+
+Additional corrections in PR #18:
+- MongoDB CI replica-set member is explicitly advertised as `localhost:27017`, and the MeBuMIP integration suite uses `MONGODB_TEST_URI` rather than silently skipping.
+- Both APIs have MongoDB-backed global rate limiting; MeBuMIP adds stricter Meta OAuth, asset-discovery and disconnect budgets.
+- Fastify request logging is disabled in MeBuMIP to prevent OAuth authorization code/state query strings from entering request logs.
+- Audit helper imports were reconciled to the MeBuMIP `audit-service.ts` module, including a transaction-coupled mutation/audit helper.
+
+**Current acceptance status:** exact-head CI/CodeQL must pass after the latest code changes; Vercel previews for both projects, runtime secret refresh/rotation, live MongoDB-backed OAuth state, browser customer-workspace E2E and all external provider prerequisites remain to be verified. No PR was merged and no production migration/deployment was performed.
+
+
+### Audit-chain reinspection on the PR #18 candidate
+
+A follow-up source inspection of the current PR #18 integration candidate confirms that the stronger audit-chain behavior is present in the combined MeBuMIP source:
+- `security.ts` allocates a global sequence inside the supplied MongoDB session, loads the predecessor event hash, rejects a missing/backfill-required predecessor, signs the versioned event and inserts the event hash in the same transaction.
+- `audit-service.ts` verifies contiguous sequence/predecessor/hash/signature continuity, provides dry-run-first legacy backfill planning and transactional apply, and exports only after full chain verification with a signed archive manifest.
+- `withAuditTransaction` now couples each Meta/customer-domain mutation with `appendAuditEventInTransaction` in the same transaction; external provider calls remain outside the transaction and are represented through persisted state/outbox patterns.
+- Meta integration tests now import chain verification from `audit-service.ts`, matching the PR #18 split between authorization/signing primitives and chain/archive lifecycle services.
+
+This addresses the earlier concern that the current candidate might append signed events without predecessor-linked chain continuity. It does **not** remove the required combined regression gate: run concurrent append/rollback/tamper/key-rotation/backfill/archive tests on the latest exact commit, then review the full PR #13/14 diff to ensure no security-only file or behavior was lost.
+
+
+### Latest changed-path inventory recheck — 30 November 2026
+
+The current GitHub changed-file lists now report PR #13 = 54 paths and PR #14 = 122 paths, with 53 paths shared and only one PR #13-only path: `apps/mebumip-api/src/audit-service.ts`. That path is present in PR #14's changed-file set and in the PR #18 candidate tree. All 54 PR #13 changed paths are present in the PR #18 candidate tree. This supersedes the historical 15-path PR #13-only count recorded earlier in this document; that count described an older branch snapshot.
+
+This is a path-coverage check, not proof that all overlapping file contents are semantically identical. The current PR #18 candidate has the transactional predecessor-linked audit append and the audit-service verification/backfill/archive functions. The remaining gate is to run the exact-head concurrency, rollback, tamper, key-rotation, legacy backfill and archive tests and review the overlapping auth/CSRF/MFA/core-platform behavior before any merge.
