@@ -1,0 +1,75 @@
+name: CodeQL alert triage report
+
+on:
+  push:
+    branches: [feat/mac-secrets-user-workflow-v2]
+  pull_request:
+    branches: [integration/pr13-pr14-security-reconciliation]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-triage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    if: github.event_name == 'push' || github.event.pull_request.head.ref == 'feat/mac-secrets-user-workflow-v2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
+        with:
+          languages: javascript-typescript
+          build-mode: autobuild
+      - name: Analyze without uploading duplicate alerts
+        uses: github/codeql-action/analyze@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
+        with:
+          upload: false
+      - name: Print SARIF findings for triage
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const root = process.env.RUNNER_TEMP;
+          const files = [];
+          function walk(dir) {
+            if (!fs.existsSync(dir)) return;
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) walk(full);
+              else if (entry.isFile() && entry.name.endsWith(".sarif")) files.push(full);
+            }
+          }
+          walk(root);
+          if (!files.length) {
+            console.error("No SARIF output found under RUNNER_TEMP.");
+            process.exit(1);
+          }
+          let count = 0;
+          for (const file of files) {
+            const sarif = JSON.parse(fs.readFileSync(file, "utf8"));
+            for (const run of sarif.runs ?? []) {
+              const rules = new Map((run.tool?.driver?.rules ?? []).map(rule => [rule.id, rule]));
+              for (const result of run.results ?? []) {
+                count++;
+                const location = result.locations?.[0]?.physicalLocation;
+                const uri = location?.artifactLocation?.uri ?? "(unknown file)";
+                const line = location?.region?.startLine ?? 0;
+                const rule = rules.get(result.ruleId);
+                const message = (result.message?.text ?? rule?.shortDescription?.text ?? "").replace(/\\s+/g, " ").slice(0, 700);
+                console.log([
+                  result.level ?? "warning",
+                  result.ruleId ?? "unknown-rule",
+                  `${uri}:${line}`,
+                  message
+                ].join("\t"));
+              }
+            }
+          }
+          console.log(`TOTAL_SARIF_FINDINGS=${count}`);
+          NODE
