@@ -53,7 +53,7 @@ export function buildAbacBackfillPlan(input: {
   const policies: AbacBackfillPolicy[] = [];
   let skippedMemberships = 0;
   for (const membership of input.memberships) {
-    if (membership.status !== "active" || !membership.membershipId || !membership.tenantId || !membership.userId) {
+    if (!["active","invited","suspended"].includes(membership.status) || !membership.membershipId || !membership.tenantId || !membership.userId) {
       skippedMemberships++;
       continue;
     }
