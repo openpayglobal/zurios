@@ -21,7 +21,8 @@ export async function grantPlatformOperator(db:Db,session:ClientSession,input:un
 export async function revokePlatformOperator(db:Db,session:ClientSession,grantId:string,actorId:string){
  const now=new Date(),result=await db.collection<PlatformOperatorGrantDocument>("platform_operator_grants").updateOne({grantId,status:"active"},{$set:{status:"revoked",updatedAt:now,updatedBy:actorId}},{session});
  if(!result.modifiedCount)throw new Error("PLATFORM_OPERATOR_GRANT_NOT_ACTIVE");
- await deactivatePolicy(db,"platform","platform-operator:"+grantId,actorId,session);
+ const policy=await db.collection("policies").findOne({tenantId:"platform",key:"platform-operator:"+grantId},{session});
+ if(policy)await deactivatePolicy(db,"platform","platform-operator:"+grantId,actorId,session);
 }
 export async function platformPermissionsForUser(db:Db,userId:string,now=new Date()):Promise<string[]>{
  const grants=await db.collection<PlatformOperatorGrantDocument>("platform_operator_grants").find({userId,status:"active",validFrom:{$lte:now},$or:[{validUntil:{$exists:false}},{validUntil:{$gt:now}}]}).toArray();
