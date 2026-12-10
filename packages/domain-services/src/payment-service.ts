@@ -2,7 +2,7 @@ import type {Db} from "mongodb";
 import {appendOutboxEvent,runIdempotentMutation} from "@zuri/core-platform";
 import {PaymentIntentSchema,PaymentProviderEventSchema,PaymentRefundRequestSchema} from "@zuri/domain-contracts";
 import {auditDomainMutation} from "./audit.js";
-import {allocateInvoicePayment} from "./erp-service.js";
+import {allocateInvoicePaymentInSession,releaseInvoicePaymentReservationInSession} from "./erp-service.js";
 
 export async function createPaymentIntent(db:Db,input:unknown,actorId:string,key:string){
  const intent=PaymentIntentSchema.parse(input);
@@ -13,8 +13,15 @@ export async function createPaymentIntent(db:Db,input:unknown,actorId:string,key
   const invoice=await db.collection<any>("erp_invoices").findOne({tenantId:intent.tenantId,organizationId:intent.organizationId,invoiceId:intent.referenceId},{session});
   if(!invoice||invoice.status==="draft"||invoice.status==="void")throw new Error("INVOICE_NOT_PAYABLE");
   if(invoice.currency!==intent.currency)throw new Error("PAYMENT_CURRENCY_MISMATCH");
-  if((invoice.paidMinor??0)+intent.amountMinor>invoice.totalMinor)throw new Error("PAYMENT_EXCEEDS_INVOICE_BALANCE");
   const now=new Date();
+  // Reserve invoice capacity at intent creation. Without a persisted reservation,
+  // concurrent pending intents can overcommit the invoice before provider capture.
+  const invoiceReservation=await db.collection("erp_invoices").updateOne({
+   tenantId:intent.tenantId,organizationId:intent.organizationId,invoiceId:intent.referenceId,
+   status:{$nin:["draft","void","paid"]},
+   $expr:{$lte:[{$add:[{$ifNull:["$paidMinor",0]},{$ifNull:["$paymentPendingMinor",0]},intent.amountMinor]},"$totalMinor"]}
+  },{$inc:{paymentPendingMinor:intent.amountMinor},$set:{updatedAt:now}},{session});
+  if(invoiceReservation.matchedCount!==1)throw new Error("PAYMENT_EXCEEDS_INVOICE_BALANCE");
   await db.collection("payment_intents").insertOne({...intent,createdAt:now,updatedAt:now,createdBy:actorId,version:0},{session});
   await auditDomainMutation(db,session,intent.tenantId,actorId,"payments.intent.created","payment_intent",intent.paymentId,{organizationId:intent.organizationId,providerId:intent.providerId,referenceType:intent.referenceType,referenceId:intent.referenceId,amountMinor:intent.amountMinor,currency:intent.currency});
   await appendOutboxEvent(db,session,{tenantId:intent.tenantId,eventType:"payments.intent.created",aggregateType:"payment_intent",aggregateId:intent.paymentId,payload:{paymentId:intent.paymentId,organizationId:intent.organizationId,providerId:intent.providerId,amountMinor:intent.amountMinor,currency:intent.currency}});
@@ -42,14 +49,13 @@ export async function recordVerifiedPaymentProviderEvent(
   if(update.matchedCount!==1)throw new Error("PAYMENT_STATE_CONCURRENT_MODIFICATION");
   await auditDomainMutation(db,session,event.tenantId,actorId,"payments.provider."+event.eventType,"payment_intent",event.paymentId,{organizationId:event.organizationId,providerId:event.providerId,providerEventId:event.providerEventId,amountMinor:event.amountMinor,currency:event.currency});
   await appendOutboxEvent(db,session,{tenantId:event.tenantId,eventType:"payments.provider."+event.eventType,aggregateType:"payment_intent",aggregateId:event.paymentId,payload:{paymentId:event.paymentId,organizationId:event.organizationId,providerId:event.providerId,providerEventId:event.providerEventId,amountMinor:event.amountMinor,currency:event.currency}});
+  if(intent.referenceType==="invoice"&&event.eventType==="captured"){
+   await allocateInvoicePaymentInSession(db,session,{tenantId:event.tenantId,actorId,paymentId:event.paymentId,invoiceId:intent.referenceId,amountMinor:event.amountMinor,currency:event.currency});
+  }else if(intent.referenceType==="invoice"&&(event.eventType==="failed"||event.eventType==="cancelled")){
+   await releaseInvoicePaymentReservationInSession(db,session,{tenantId:event.tenantId,actorId,paymentId:event.paymentId,invoiceId:intent.referenceId,amountMinor:event.amountMinor,currency:event.currency});
+  }
   return {statusCode:200,body:{paymentId:event.paymentId,status:event.eventType,version:intent.version+1}};
  });
- if(event.eventType==="captured"){
-  const intent=await db.collection<any>("payment_intents").findOne({tenantId:event.tenantId,organizationId:event.organizationId,paymentId:event.paymentId});
-  if(intent?.referenceType==="invoice"){
-   await allocateInvoicePayment(db,{tenantId:event.tenantId,actorId,key:"payment-capture-"+event.paymentId,paymentId:event.paymentId,invoiceId:intent.referenceId,amountMinor:event.amountMinor,currency:event.currency});
-  }
- }
  return result;
 }
 
