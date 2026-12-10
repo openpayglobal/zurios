@@ -57,7 +57,7 @@ jobs:
             }
             console.log(`${pkg.name}: mongodb ${pkg.dependencies.mongodb}`);
           }
-          const require = createRequire(import.meta.url);
+          const require = createRequire(new URL('./apps/api/package.json', import.meta.url));
           const resolved = require('mongodb/package.json');
           if (!resolved.version.startsWith('7.10.')) {
             throw new Error(`Expected MongoDB 7.10.x, resolved ${resolved.version}`);
