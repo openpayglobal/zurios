@@ -436,10 +436,11 @@ test("Inventory API enforces tenant, organization, location, ABAC and idempotenc
   assert.equal(projectEntries.statusCode,200);
   assert.equal(projectEntries.json().data[0].status,"approved");
 
+  const analyticsCreatedAt=new Date("2026-11-15T12:00:00.000Z");
   await db.collection("erp_invoices").insertMany([
-   {tenantId:"tenant-a",organizationId:"org-a",invoiceId:"analytics-invoice-1",status:"issued",createdAt:now},
-   {tenantId:"tenant-a",organizationId:"org-b",invoiceId:"analytics-invoice-2",status:"issued",createdAt:now},
-   {tenantId:"tenant-b",organizationId:"org-secret",invoiceId:"analytics-invoice-3",status:"issued",createdAt:now}
+   {tenantId:"tenant-a",organizationId:"org-a",invoiceId:"analytics-invoice-1",status:"issued",createdAt:analyticsCreatedAt},
+   {tenantId:"tenant-a",organizationId:"org-b",invoiceId:"analytics-invoice-2",status:"issued",createdAt:analyticsCreatedAt},
+   {tenantId:"tenant-b",organizationId:"org-secret",invoiceId:"analytics-invoice-3",status:"issued",createdAt:analyticsCreatedAt}
   ]);
   const analytics=await app.inject({method:"GET",url:"/v1/analytics/operational?organizationId=org-a&from=2026-11-01T00%3A00%3A00.000Z&to=2026-11-30T23%3A59%3A59.999Z",headers});
   assert.equal(analytics.statusCode,200);
