@@ -49,6 +49,10 @@ export function decryptMfaSecret(value:string,keyBase64:string):string{
 }
 export function generateRecoveryCodes(count=10):string[]{return Array.from({length:count},()=>randomBytes(8).toString("hex").toUpperCase());}
 export function hashRecoveryCode(code:string):string{return createHash("sha256").update(code.replace(/[-\s]/g,"").toUpperCase()).digest("hex");}
+/**
+ * Digest for high-entropy opaque tokens generated from cryptographic randomness.
+ * Never use for user passwords; those must go through hashPassword (Argon2id).
+ */
 export function hashOpaqueToken(token:string):string{return createHash("sha256").update(token).digest("hex");}
 
 function invitationEncryptionKey(masterKeyBase64:string):string{
