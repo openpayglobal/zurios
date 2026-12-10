@@ -39,6 +39,13 @@ test("Payments require configured providers and verified events before invoice r
    tenantId,organizationId:"org-payments-a",refundId:"refund-001",paymentId:"payment-001",amountMinor:10000,reason:"Customer returned one item",status:"pending"
   },"payments-user","payment-refund-001");
   assert.equal((refund.body as {status:string}).status,"pending");
+  const concurrent=await Promise.allSettled([
+   requestPaymentRefund(db,{tenantId,organizationId:"org-payments-a",refundId:"refund-concurrent-a",paymentId:"payment-001",amountMinor:25000,reason:"Concurrent refund A",status:"pending"},"payments-user","payment-refund-concurrent-a"),
+   requestPaymentRefund(db,{tenantId,organizationId:"org-payments-a",refundId:"refund-concurrent-b",paymentId:"payment-001",amountMinor:25000,reason:"Concurrent refund B",status:"pending"},"payments-user","payment-refund-concurrent-b")
+  ]);
+  assert.equal(concurrent.filter(result=>result.status==="fulfilled").length,1,"only one concurrent refund may reserve the remaining payment balance");
+  const paymentAfterConcurrent=await db.collection<any>("payment_intents").findOne({tenantId,paymentId:"payment-001"});
+  assert.equal(paymentAfterConcurrent.refundRequestedMinor,35000);
   await assert.rejects(()=>requestPaymentRefund(db,{
    tenantId,organizationId:"org-payments-a",refundId:"refund-too-large",paymentId:"payment-001",amountMinor:45000,reason:"Additional refund request",status:"pending"
   },"payments-user","payment-refund-002"),/REFUNDS_EXCEED_CAPTURED_PAYMENT/);
