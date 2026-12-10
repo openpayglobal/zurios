@@ -11,7 +11,8 @@
     "openapi:check": "tsx scripts/check-openapi-route-drift.ts",
     "bootstrap:platform-operator": "tsx scripts/bootstrap-platform-operator.ts",
     "test": "tsx --test src/platform/*.test.ts src/platform/*.integration.test.ts",
-    "demo:seed": "tsx scripts/seed-demo-accounts.ts"
+    "demo:seed": "tsx scripts/seed-demo-accounts.ts",
+    "abac:backfill": "tsx scripts/backfill-abac-policies.ts"
   },
   "dependencies": {
     "@aws-sdk/client-kms": "^3.750.0",
