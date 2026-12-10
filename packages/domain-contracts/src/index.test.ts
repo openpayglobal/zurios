@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {JournalEntrySchema,PosSaleSchema,StockMovementSchema,DomainEventEnvelopeSchema,CarrierTrackingEventSchema} from "./index.js";
+import {JournalEntrySchema,PosSaleSchema,StockMovementSchema,DomainEventEnvelopeSchema,CarrierTrackingEventSchema,AnalyticsQuerySchema} from "./index.js";
 
 test("ERP journal entries require balanced debit and credit lines",()=>{
  const base={tenantId:"tenant-a",idempotencyKey:"journal-0000001",entryNumber:"JE-1",fiscalPeriodId:"FY-2026-11",sourceType:"manual",sourceId:"source-1",currency:"UGX",status:"posted",postedAt:"2026-11-19T08:00:00.000Z",lines:[
@@ -77,4 +77,12 @@ test("carrier tracking contracts require delivery evidence and exclude internal 
  assert.equal(CarrierTrackingEventSchema.safeParse({...event,status:"delivered",proofOfDeliveryRef:"pod://shipment-1"}).success,true);
  assert.equal(CarrierTrackingEventSchema.safeParse({...event,expectedShipmentVersion:7}).success,false);
  assert.equal(CarrierTrackingEventSchema.safeParse({...event,proofOfDeliveryRef:"pod://shipment-1"}).success,false);
+});
+
+
+test("analytics query windows are ordered and capped at 366 days",()=>{
+ const query={tenantId:"tenant-a",organizationId:"org-a",from:"2026-11-01T00:00:00.000Z",to:"2026-11-30T23:59:59.999Z"};
+ assert.equal(AnalyticsQuerySchema.safeParse(query).success,true);
+ assert.equal(AnalyticsQuerySchema.safeParse({...query,to:"2026-10-31T23:59:59.999Z"}).success,false);
+ assert.equal(AnalyticsQuerySchema.safeParse({...query,from:"2025-01-01T00:00:00.000Z",to:"2026-11-30T23:59:59.999Z"}).success,false);
 });
