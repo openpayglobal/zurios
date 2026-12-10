@@ -20,6 +20,7 @@ export async function ensureDomainServiceIndexes(db:Db):Promise<void>{
   db.collection("erp_purchase_orders").createIndex({tenantId:1,orderNumber:1},{unique:true,name:"uq_erp_purchase_order_tenant_number"}),
   db.collection("erp_purchase_order_receipts").createIndex({tenantId:1,receiptId:1},{unique:true,name:"uq_erp_purchase_receipt_tenant_id"}),
   db.collection("erp_invoices").createIndex({tenantId:1,invoiceId:1},{unique:true,name:"uq_erp_invoice_tenant_id"}),
+  db.collection("erp_invoices").createIndex({tenantId:1,organizationId:1,createdAt:1,status:1},{name:"ix_erp_invoice_org_created_status"}),
   db.collection("erp_journal_entries").createIndex({tenantId:1,entryNumber:1},{unique:true,name:"uq_erp_journal_entry_tenant_number"}),
   db.collection("erp_payment_allocations").createIndex({tenantId:1,paymentId:1,invoiceId:1},{unique:true,name:"uq_erp_payment_invoice_allocation"}),
 
@@ -58,6 +59,24 @@ export async function ensureDomainServiceIndexes(db:Db):Promise<void>{
   db.collection("workflow_definitions").createIndex({tenantId:1,workflowId:1},{unique:true,name:"uq_workflow_definition_tenant_id"}),
   db.collection("workflow_runs").createIndex({tenantId:1,runId:1},{unique:true,name:"uq_workflow_run_tenant_id"}),
   db.collection("workflow_tasks").createIndex({tenantId:1,taskId:1},{unique:true,name:"uq_workflow_task_tenant_id"}),
+
+  db.collection("erp_purchase_orders").createIndex({tenantId:1,organizationId:1,createdAt:1},{name:"ix_erp_purchase_order_org_created"}),
+
+  db.collection("hr_employees").createIndex({tenantId:1,organizationId:1,createdAt:1,status:1},{name:"ix_hr_employee_org_created_status"}),
+
+  db.collection("assets").createIndex({tenantId:1,organizationId:1,createdAt:1,status:1},{name:"ix_asset_org_created_status"}),
+
+  db.collection("maintenance_work_orders").createIndex({tenantId:1,organizationId:1,createdAt:1,status:1},{name:"ix_maintenance_org_created_status"}),
+
+  db.collection("projects").createIndex({tenantId:1,organizationId:1,createdAt:1,status:1},{name:"ix_project_org_created_status"}),
+
+  db.collection("crm_accounts").createIndex({tenantId:1,organizationId:1,createdAt:1},{name:"ix_crm_account_org_created"}),
+
+  db.collection("crm_opportunities").createIndex({tenantId:1,organizationId:1,createdAt:1,stage:1},{name:"ix_crm_opportunity_org_created_stage"}),
+
+  db.collection("payment_intents").createIndex({tenantId:1,organizationId:1,createdAt:1,status:1},{name:"ix_payment_intent_org_created_status"}),
+
+  db.collection("payroll_runs").createIndex({tenantId:1,organizationId:1,createdAt:1},{name:"ix_payroll_run_org_created"}),
 
   // Supply chain — shipment and carrier event identities.
   db.collection("supply_chain_shipments").createIndex({tenantId:1,shipmentId:1},{unique:true,name:"uq_shipment_tenant_id"}),
