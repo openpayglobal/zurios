@@ -68,7 +68,7 @@ export function buildAbacBackfillPlan(input: {
       key: "membership-role:" + membership.membershipId,
       effect: "allow",
       priority: 0,
-      subject: { userId: membership.userId },
+      subject: { userId: membership.userId, membershipId: membership.membershipId },
       resource: {},
       actions,
       conditions: {},
