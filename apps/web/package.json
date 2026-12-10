@@ -14,7 +14,8 @@
     "@vitejs/plugin-react": "^4.3.4",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "@zuri/design-system": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^18.3.18",
