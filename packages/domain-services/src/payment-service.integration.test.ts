@@ -34,7 +34,25 @@ test("Payments require configured providers and verified events before invoice r
   assert.equal(replay.replayed,true);
   const invoice=await db.collection<any>("erp_invoices").findOne({tenantId,invoiceId:"invoice-payments-001"});
   assert.equal(invoice.paidMinor,50000);
+  assert.equal(invoice.paymentPendingMinor,0);
   assert.equal(invoice.status,"paid");
+
+  await db.collection("erp_invoices").insertOne({tenantId,organizationId:"org-payments-a",invoiceId:"invoice-payments-race",currency:"UGX",totalMinor:50000,paidMinor:0,status:"issued"});
+  const competingIntents=await Promise.allSettled([
+   createPaymentIntent(db,{tenantId,organizationId:"org-payments-a",paymentId:"payment-race-a",providerId:"test-provider",referenceType:"invoice",referenceId:"invoice-payments-race",amountMinor:30000,currency:"UGX",status:"pending"},"payments-user","payment-intent-race-a"),
+   createPaymentIntent(db,{tenantId,organizationId:"org-payments-a",paymentId:"payment-race-b",providerId:"test-provider",referenceType:"invoice",referenceId:"invoice-payments-race",amountMinor:30000,currency:"UGX",status:"pending"},"payments-user","payment-intent-race-b")
+  ]);
+  assert.equal(competingIntents.filter(result=>result.status==="fulfilled").length,1,"only one concurrent payment intent may reserve the remaining invoice balance");
+  const invoiceAfterRace=await db.collection<any>("erp_invoices").findOne({tenantId,invoiceId:"invoice-payments-race"});
+  assert.equal(invoiceAfterRace.paymentPendingMinor,30000);
+  assert.ok(invoiceAfterRace.paidMinor+invoiceAfterRace.paymentPendingMinor<=invoiceAfterRace.totalMinor);
+
+  await db.collection("erp_invoices").insertOne({tenantId,organizationId:"org-payments-a",invoiceId:"invoice-payments-failed",currency:"UGX",totalMinor:20000,paidMinor:0,status:"issued"});
+  await createPaymentIntent(db,{tenantId,organizationId:"org-payments-a",paymentId:"payment-failed",providerId:"test-provider",referenceType:"invoice",referenceId:"invoice-payments-failed",amountMinor:10000,currency:"UGX",status:"pending"},"payments-user","payment-intent-failed");
+  await recordVerifiedPaymentProviderEvent(db,{...eventBase,paymentId:"payment-failed",amountMinor:10000,providerEventId:"event-failed",eventType:"failed"},"payments-user",async()=>true);
+  const invoiceAfterFailure=await db.collection<any>("erp_invoices").findOne({tenantId,invoiceId:"invoice-payments-failed"});
+  assert.equal(invoiceAfterFailure.paymentPendingMinor,0,"failed provider payments must release their invoice reservation");
+
   const refund=await requestPaymentRefund(db,{
    tenantId,organizationId:"org-payments-a",refundId:"refund-001",paymentId:"payment-001",amountMinor:10000,reason:"Customer returned one item",status:"pending"
   },"payments-user","payment-refund-001");
@@ -49,7 +67,7 @@ test("Payments require configured providers and verified events before invoice r
   await assert.rejects(()=>requestPaymentRefund(db,{
    tenantId,organizationId:"org-payments-a",refundId:"refund-too-large",paymentId:"payment-001",amountMinor:45000,reason:"Additional refund request",status:"pending"
   },"payments-user","payment-refund-002"),/REFUNDS_EXCEED_CAPTURED_PAYMENT/);
-  assert.equal(await db.collection("payment_provider_events").countDocuments({tenantId}),2);
+  assert.equal(await db.collection("payment_provider_events").countDocuments({tenantId}),3);
   assert.ok(await db.collection("erp_payment_allocations").countDocuments({tenantId})===1);
   assert.ok(await db.collection("audit_events").countDocuments({tenantId})>=4);
   assert.ok(await db.collection("outbox_events").countDocuments({tenantId})>=4);
