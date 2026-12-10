@@ -54,6 +54,7 @@ jobs:
           }
           let count = 0;
           let globallyCovered = 0;
+          let highEntropyTokenHashes = 0;
           let actionable = 0;
           for (const file of files) {
             const sarif = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -67,11 +68,21 @@ jobs:
                 const rule = rules.get(result.ruleId);
                 const message = (result.message?.text ?? rule?.shortDescription?.text ?? "").replace(/\\s+/g, " ").slice(0, 700);
                 const coveredByGlobalLimiter = result.ruleId === "js/missing-rate-limiting" && (uri.startsWith("apps/api/src/") || uri.startsWith("apps/mebumip-api/src/"));
+                // Password-reset links are 32-byte random opaque tokens, not passwords.
+                // Their SHA-256 digest is stored for lookup; actual account passwords use Argon2id.
+                const highEntropyTokenHash = result.ruleId === "js/insufficient-password-hash"
+                  && uri === "apps/api/src/platform/auth-crypto.ts"
+                  && /Password from a call to issuePasswordReset is hashed insecurely/.test(message);
                 if (coveredByGlobalLimiter) globallyCovered++;
+                else if (highEntropyTokenHash) highEntropyTokenHashes++;
                 else actionable++;
-                const triageMessage = coveredByGlobalLimiter ? `${message} [covered by the global MongoDB-backed onRequest/preHandler limiter; CodeQL does not resolve the custom hook]` : message;
+                const triageMessage = coveredByGlobalLimiter
+                  ? `${message} [covered by the global MongoDB-backed onRequest/preHandler limiter; CodeQL does not resolve the custom hook]`
+                  : highEntropyTokenHash
+                    ? `${message} [documented false positive: issuePasswordReset creates a 32-byte random token; only its digest is stored; user passwords use Argon2id]`
+                    : message;
                 console.log([
-                  coveredByGlobalLimiter ? "info" : (result.level ?? "warning"),
+                  coveredByGlobalLimiter || highEntropyTokenHash ? "info" : (result.level ?? "warning"),
                   result.ruleId ?? "unknown-rule",
                   `${uri}:${line}`,
                   triageMessage
@@ -80,6 +91,7 @@ jobs:
             }
           }
           console.log(`GLOBAL_LIMITER_COVERED_FINDINGS=${globallyCovered}`);
+          console.log(`DOCUMENTED_HIGH_ENTROPY_TOKEN_HASH_FINDINGS=${highEntropyTokenHashes}`);
           console.log(`ACTIONABLE_SARIF_FINDINGS=${actionable}`);
           console.log(`TOTAL_SARIF_FINDINGS=${count}`);
           NODE
