@@ -25,7 +25,7 @@ test("ABAC backfill derives deduplicated permissions only from active roles and 
     key: "membership-role:m-active",
     effect: "allow",
     priority: 0,
-    subject: { userId: "u-1" },
+    subject: { userId: "u-1", membershipId: "m-active" },
     resource: {},
     actions: ["reports.read", "tenant.read", "tenant.write"],
     conditions: {},
