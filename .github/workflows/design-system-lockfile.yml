@@ -3,6 +3,8 @@ name: Shared design-system lockfile migration
 on:
   push:
     branches: [automation/6a5-design-system]
+  pull_request:
+    branches: [feat/mac-secrets-user-workflow-v2]
 
 permissions:
   contents: write
@@ -13,7 +15,7 @@ concurrency:
 
 jobs:
   update-lockfile-and-verify:
-    if: github.actor != 'github-actions[bot]'
+    if: github.actor != 'github-actions[bot]' && (github.event_name == 'push' || github.event.pull_request.head.ref == 'automation/6a5-design-system')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
