@@ -41,3 +41,8 @@ The utility derives actions from each membership's assigned active roles and fro
 The backfill is a data migration, not a bypass for the authorization model. Roll back only the specific generated policy keys through a reviewed, audited change. Do not disable default-deny checks or broaden permissions globally. Production execution requires a verified replica-set backup, an authorized operator, and a reviewed change window.
 
 CI success does not mean the production backfill has been executed. Record dry-run and apply evidence separately in the release register.
+
+
+## Membership identity isolation
+
+Membership-derived allow policies must include both userId and the exact membershipId in the policy subject. The evaluator ignores legacy membership-role policies that do not carry membershipId; this prevents a revoked or replaced membership's user-level allow from leaking into a later membership for the same user. The backfill updates the stable membership-role:<membershipId> key with this exact scope. Platform-operator policies remain grant-scoped by grantId and are deactivated in the same transaction when a grant is revoked.
