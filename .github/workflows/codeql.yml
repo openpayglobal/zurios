@@ -1,9 +1,9 @@
 name: CodeQL
 on:
   push:
-    branches: [main, develop, "feature/**", "feat/mac-secrets-user-workflow-v2"]
+    branches: [main, develop, "feature/**", "feat/mac-secrets-user-workflow-v2", "feat/domain-services-v2-current-platform"]
   pull_request:
-    branches: [main, develop, integration/pr13-pr14-security-reconciliation]
+    branches: [main, develop, integration/pr13-pr14-security-reconciliation, feat/mac-secrets-user-workflow-v2]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
