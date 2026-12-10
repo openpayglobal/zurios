@@ -5,10 +5,10 @@ Zuri OS authorization is layered: the request must pass authentication, active m
 ## Safe rollout sequence
 
 1. Keep the backfill in dry-run mode and inspect the counts and source records.
-2. Verify role permissions, membership status, tenant ownership, and active platform-operator grants.
+2. Verify role permissions, membership status, tenant ownership, and active platform-operator grants (grant-scoped policies).
 3. Review the planned policy keys and expected action lists for least privilege.
 4. Run the apply mode during a controlled maintenance window with an audited operator identity and a verified database backup.
-5. Confirm the expected user-scoped policies exist before enabling default-deny enforcement for legacy principals.
+5. Confirm the expected membership-scoped policies exist before enabling default-deny enforcement for legacy principals.
 6. Monitor denials and investigate missing policies individually; do not add global wildcard policies as a workaround.
 
 ## Commands
