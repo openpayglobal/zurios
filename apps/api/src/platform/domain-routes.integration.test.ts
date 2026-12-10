@@ -31,7 +31,7 @@ test("Inventory API enforces tenant, organization, location, ABAC and idempotenc
    db.collection("inventory_reservations").createIndex({tenantId:1,reservationId:1},{unique:true})
   ]);
   await db.collection("tenants").insertMany([{tenantId:"tenant-a",status:"active"},{tenantId:"tenant-b",status:"active"}]);
-  await db.collection("users").insertMany([{userId:"inventory-user",status:"active"},{userId:"hr-manager-user",status:"active"}]);
+  await db.collection("users").insertMany([{userId:"inventory-user",status:"active"},{userId:"hr-manager-user",status:"active"},{userId:"analytics-limited-user",status:"active"}]);
   await db.collection("organizations").insertMany([
    {tenantId:"tenant-a",organizationId:"org-a",status:"active"},
    {tenantId:"tenant-a",organizationId:"org-b",status:"active"},
@@ -60,7 +60,7 @@ test("Inventory API enforces tenant, organization, location, ABAC and idempotenc
    "assets.asset.read","assets.asset.create","assets.work_order.read","assets.work_order.create","assets.work_order.complete",
    "projects.project.read","projects.project.create","projects.task.create","projects.time_entry.read","projects.time_entry.submit","projects.time_entry.approve","workflows.definition.read","workflows.definition.create","workflows.run.read","workflows.run.start","workflows.task.read","workflows.task.approve","analytics.report.read","supply_chain.shipment.read","supply_chain.shipment.create","supply_chain.shipment.update"
   ];
-  await db.collection("roles").insertOne({tenantId:"tenant-a",roleId:"inventory-role",key:"inventory.manager",permissionKeys:permissions,status:"active"});
+  await db.collection("roles").insertMany([{tenantId:"tenant-a",roleId:"inventory-role",key:"inventory.manager",permissionKeys:permissions,status:"active"},{tenantId:"tenant-a",roleId:"analytics-role",key:"analytics.reader",permissionKeys:["analytics.report.read"],status:"active"}]);
   await db.collection("memberships").insertOne({
    tenantId:"tenant-a",membershipId:"inventory-membership",userId:"inventory-user",
    organizationIds:["org-a"],locationIds:["loc-a","loc-inactive-org"],roleIds:["inventory-role"],status:"active"
@@ -77,6 +77,9 @@ test("Inventory API enforces tenant, organization, location, ABAC and idempotenc
    tenantId:"tenant-a",sessionId:"hr-manager-session",userId:"hr-manager-user",membershipId:"hr-manager-membership",
    expiresAt:new Date(now.getTime()+60_000),lastUsedAt:now
   });
+  await db.collection("memberships").insertOne({tenantId:"tenant-a",membershipId:"analytics-limited-membership",userId:"analytics-limited-user",organizationIds:["org-a"],locationIds:["loc-a"],roleIds:["analytics-role"],status:"active"});
+  await db.collection("sessions").insertOne({tenantId:"tenant-a",sessionId:"analytics-limited-session",userId:"analytics-limited-user",membershipId:"analytics-limited-membership",expiresAt:new Date(now.getTime()+60_000),lastUsedAt:now});
+  await db.collection("policies").insertOne({tenantId:"tenant-a",policyId:"analytics-limited-allow",key:"analytics-limited-allow",effect:"allow",priority:0,subject:{userId:"analytics-limited-user"},resource:{},actions:["analytics.report.read"],conditions:{},status:"active"});
   await db.collection("policies").insertMany(permissions.map((action,index)=>({
    tenantId:"tenant-a",policyId:"inventory-allow-"+index,key:"inventory-allow-"+index,effect:"allow",priority:0,
    subject:{userId:"inventory-user"},resource:{},actions:[action],conditions:{},status:"active"
@@ -452,6 +455,13 @@ test("Inventory API enforces tenant, organization, location, ABAC and idempotenc
   assert.match(analyticsCsv.body,/invoices,1/);
   const otherOrganizationAnalytics=await app.inject({method:"GET",url:"/v1/analytics/operational?organizationId=org-b&from=2026-11-01T00%3A00%3A00.000Z&to=2026-11-30T23%3A59%3A59.999Z",headers});
   assert.equal(otherOrganizationAnalytics.statusCode,403);
+  const limitedToken=await new SignJWT({tenantId:"tenant-a",membershipId:"analytics-limited-membership",sessionId:"analytics-limited-session"})
+   .setProtectedHeader({alg:"HS256"}).setIssuer(config.issuer).setAudience(config.audience)
+   .setSubject("analytics-limited-user").setIssuedAt().setExpirationTime("5m").sign(signingKey);
+  const limitedAnalytics=await app.inject({method:"GET",url:"/v1/analytics/operational?organizationId=org-a&from=2026-11-01T00%3A00%3A00.000Z&to=2026-11-30T23%3A59%3A59.999Z",headers:{authorization:`Bearer ${limitedToken}`}});
+  assert.equal(limitedAnalytics.statusCode,200);
+  assert.deepEqual(limitedAnalytics.json().metrics,{});
+
   const shipmentCreate=await app.inject({
    method:"POST",url:"/v1/shipments",headers:{...headers,"idempotency-key":"shipment-api-create-001"},
    payload:{organizationId:"org-a",shipmentId:"shipment-api-001",referenceType:"purchase_order",referenceId:"PO-API-001",carrierId:"carrier-api-001",trackingNumber:"TRACK-API-001",originLocationId:"loc-a",destinationLocationId:"loc-dest",expectedDeliveryAt:"2026-11-25T12:00:00.000Z"}
