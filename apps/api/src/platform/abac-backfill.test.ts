@@ -17,7 +17,9 @@ test("ABAC backfill derives deduplicated permissions only from active roles and 
     platformGrants: [],
   });
   assert.equal(plan.policies.length, 1);
-  assert.deepEqual(plan.policies[0], {
+  const policy = plan.policies[0];
+  assert.ok(policy);
+  assert.deepEqual(policy, {
     tenantId: "t-1",
     actorId: "bootstrap:abac-backfill",
     key: "membership-role:m-active",
@@ -42,9 +44,11 @@ test("ABAC backfill scopes active platform grants and skips inactive or empty gr
     ],
   });
   assert.equal(plan.policies.length, 1);
-  assert.equal(plan.policies[0].tenantId, "platform");
-  assert.equal(plan.policies[0].key, "platform-operator:g-active");
-  assert.deepEqual(plan.policies[0].resource, { resourceType: "platform_admin" });
-  assert.deepEqual(plan.policies[0].actions, ["platform.read"]);
+  const policy = plan.policies[0];
+  assert.ok(policy);
+  assert.equal(policy.tenantId, "platform");
+  assert.equal(policy.key, "platform-operator:g-active");
+  assert.deepEqual(policy.resource, { resourceType: "platform_admin" });
+  assert.deepEqual(policy.actions, ["platform.read"]);
   assert.equal(plan.skippedPlatformGrants, 2);
 });
