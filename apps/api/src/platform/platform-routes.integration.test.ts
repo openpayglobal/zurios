@@ -33,10 +33,12 @@ test("versioned platform API enforces tenant, scope, idempotency and outbox inva
    {tenantId:"tenant-a",locationId:"loc-a",organizationId:"org-a",name:"A Location",status:"active"},
    {tenantId:"tenant-a",locationId:"loc-b",organizationId:"org-b",name:"B Location",status:"active"}
   ]);
-  await db.collection("roles").insertOne({
-   tenantId:"tenant-a",roleId:"role-admin",key:"test.admin",
-   permissionKeys:["platform.tenant.read","platform.organizations.read","platform.organizations.create","platform.locations.read","platform.locations.create","platform.memberships.read","platform.memberships.create","platform.memberships.assign.roles","platform.roles.read","platform.roles.create","platform.policies.read","platform.policies.write","platform.policies.write.allow","platform.policies.write.deny","platform.policies.write.global","platform.feature-flags.read","platform.feature-flags.write","platform.sessions.read","platform.sessions.revoke","platform.sessions.revoke.all","platform.audit.read"],status:"active"
-  });
+  const rolePermissions=["platform.tenant.read","platform.organizations.read","platform.organizations.create","platform.locations.read","platform.locations.create","platform.memberships.read","platform.memberships.create","platform.memberships.assign.roles","platform.roles.read","platform.roles.create","platform.policies.read","platform.policies.write","platform.policies.write.allow","platform.policies.write.deny","platform.policies.write.global","platform.feature-flags.read","platform.feature-flags.write","platform.sessions.read","platform.sessions.revoke","platform.sessions.revoke.all","platform.audit.read"];
+  await db.collection("roles").insertOne({tenantId:"tenant-a",roleId:"role-admin",key:"test.admin",permissionKeys:rolePermissions,status:"active"});
+  await db.collection("policies").insertMany(rolePermissions.filter(permission=>permission!=="platform.policies.read").map((action,index)=>({
+   tenantId:"tenant-a",policyId:"policy-allow-"+index,key:"allow-"+index,effect:"allow",priority:0,
+   subject:{userId:"operator-a"},resource:{resourceType:"platform_api"},actions:[action],conditions:{},status:"active"
+  })));
   await db.collection("roles").insertOne({tenantId:"tenant-a",roleId:"role-super",key:"test.super",permissionKeys:["platform.superuser"],status:"active"});
   await db.collection("memberships").insertOne({
    tenantId:"tenant-a",membershipId:"membership-a",userId:"operator-a",
@@ -63,6 +65,10 @@ test("versioned platform API enforces tenant, scope, idempotency and outbox inva
   const body=organizations.json() as {data:Array<{organizationId:string;tenantId:string}>};
   assert.deepEqual(body.data.map(item=>item.organizationId).sort(),["org-a","org-b"]);
   assert.ok(body.data.every(item=>item.tenantId==="tenant-a"));
+
+  const noMatchingAllow=await app.inject({method:"GET",url:"/v1/platform/policies",headers:{authorization:`Bearer ${token}`}});
+  assert.equal(noMatchingAllow.statusCode,403);
+  assert.equal(noMatchingAllow.json().error,"ABAC_POLICY_NO_MATCHING_ALLOW");
 
   const legacy=await app.inject({method:"GET",url:"/platform/organizations",headers:{authorization:`Bearer ${token}`}});
   assert.equal(legacy.statusCode,200);
