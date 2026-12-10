@@ -58,6 +58,36 @@ async function permit(db:Db,request:FastifyRequest,reply:FastifyReply,p:Principa
  }
  return undefined;
 }
+const ANALYTICS_METRIC_PERMISSIONS={
+ invoices:"erp.invoice.read",
+ openInvoices:"erp.invoice.read",
+ purchaseOrders:"erp.purchase_order.read",
+ employees:"hr.employee.read",
+ activeEmployees:"hr.employee.read",
+ assets:"assets.asset.read",
+ activeAssets:"assets.asset.read",
+ openMaintenanceOrders:"assets.work_order.read",
+ projects:"projects.project.read",
+ activeProjects:"projects.project.read",
+ crmAccounts:"crm.account.read",
+ openOpportunities:"crm.opportunity.read",
+ pendingPayments:"payments.intent.read",
+ payrollRuns:"payroll.run.read"
+} as const;
+
+async function allowedAnalyticsMetrics(db:Db,request:FastifyRequest,p:Principal,scope:DomainResourceScope):Promise<Set<string>>{
+ const decisions=await Promise.all(Object.entries(ANALYTICS_METRIC_PERMISSIONS).map(async([metric,permission])=>{
+  if(!authorizeDomainResource(p,permission,scope))return {metric,allowed:false};
+  const decision=await evaluatePolicy(db,p.tenantId,{
+   subject:{userId:p.userId,roleKeys:p.roleKeys,...p.attributes},
+   resource:{...scope,resourceType:"domain_api",path:request.routeOptions.url??"",method:request.method},
+   action:permission,environment:{}
+  });
+  return {metric,allowed:decision.allowed};
+ }));
+ return new Set(decisions.filter(item=>item.allowed).map(item=>item.metric));
+}
+
 async function authorizedOrganizationIds(db:Db,request:FastifyRequest,p:Principal,permission:string,organizationIds:string[]):Promise<string[]>{
  const organizations=await db.collection<{tenantId:string;organizationId:string;status:string}>("organizations")
   .find({tenantId:p.tenantId,organizationId:{$in:organizationIds},status:"active"}).toArray();
@@ -933,7 +963,8 @@ export function domainRoutes(db:Db,config:AuthConfig):FastifyPluginAsync{
     const scope=await resolveOrganizationScope(db,p.tenantId,query.organizationId);
     if(!scope)return reply.code(422).send({error:"ACTIVE_ORGANIZATION_REQUIRED"});
     const denied=await permit(db,request,reply,p,"analytics.report.read",scope);if(denied)return denied;
-    const report=await getOperationalAnalytics(db,query);
+    const allowedMetrics=await allowedAnalyticsMetrics(db,request,p,scope);
+    const report=await getOperationalAnalytics(db,query,allowedMetrics);
     const csv=["metric,value",...Object.entries(report.metrics).map(([metric,value])=>metric+","+String(value))].join("\r\n")+"\r\n";
     return reply.type("text/csv; charset=utf-8").header("content-disposition",'attachment; filename="zuri-operational-analytics.csv"').send(csv);
    }catch(error){return sendError(error,reply);}
@@ -945,7 +976,8 @@ export function domainRoutes(db:Db,config:AuthConfig):FastifyPluginAsync{
     const scope=await resolveOrganizationScope(db,p.tenantId,query.organizationId);
     if(!scope)return reply.code(422).send({error:"ACTIVE_ORGANIZATION_REQUIRED"});
     const denied=await permit(db,request,reply,p,"analytics.report.read",scope);if(denied)return denied;
-    return await getOperationalAnalytics(db,query);
+    const allowedMetrics=await allowedAnalyticsMetrics(db,request,p,scope);
+    return await getOperationalAnalytics(db,query,allowedMetrics);
    }catch(error){return sendError(error,reply);}
   });
   app.get("/workflows",async(request)=>{
