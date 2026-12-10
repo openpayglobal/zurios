@@ -52,7 +52,7 @@ jobs:
           ];
           for (const path of workspaces) {
             const pkg = JSON.parse(readFileSync(path, 'utf8'));
-            if (!/^\\^7\\.10\\.0$/.test(pkg.dependencies.mongodb)) {
+            if (pkg.dependencies.mongodb !== '^7.10.0') {
               throw new Error(`${path}: unexpected MongoDB range ${pkg.dependencies.mongodb}`);
             }
             console.log(`${pkg.name}: mongodb ${pkg.dependencies.mongodb}`);
