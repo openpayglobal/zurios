@@ -2,6 +2,10 @@
 
 This directory is the authoritative entry point for ecosystem-wide specifications and engineering guidance. Full product documentation is mirrored under `docs/products/`; the product workspace under `products/` remains the implementation source of truth.
 
+## Complete visual architecture
+
+- [Complete ZURI Digital Ecosystem Architecture](./architecture/ZURI-DIGITAL-ECOSYSTEM-COMPLETE-ARCHITECTURE.md) — consolidated ecosystem map, technical runtime, identity/workspace journey, MAC/MAD, Zuri OS business domains, MeBuMIP objectives, infrastructure, security/data flows, repository map and verified-versus-planned delivery gates.
+
 ## Read first
 
 1. [ZURI Ecosystem Overview](./ZURI-ECOSYSTEM-OVERVIEW.md) — vision, product boundaries, shared architecture, security principles, governance and programme map.
