@@ -2,8 +2,8 @@
 
 **Status:** In progress  
 **Owner:** Zuri OS programme / platform engineering  
-**Last updated:** 2026-11-30  
-**Source branches:** `feat/mac-secrets-user-workflow-v2` (PR #18, draft); `integration/pr13-pr14-security-reconciliation` (PR #18 base)
+**Last updated:** 2026-12-10  
+**Source branches:** `main` (PRs #15 and #25 merged); `feat/mac-secrets-user-workflow-v2` (PR #18, reconciled/draft); `feat/domain-services-v2-current-platform` (domain-service integration in progress)
 
 ## 1. Executive status
 
@@ -264,3 +264,32 @@ The current GitHub changed-file inventory reports 54 paths in PR #13 and 122 in 
 - Implement Inventory ledger/reservations, ERP purchasing and double-entry posting, then POS checkout/tenders/refunds/offline sync against these contracts.
 - Provision production Atlas, AWS KMS/STS, trusted email and Meta provider credentials; verify Vercel OIDC and MAC runtime secret delivery end-to-end.
 - Resolve public domain/SSO access policy, obtain successful Vercel previews for current commits, then perform Production smoke tests and release acceptance.
+
+
+## 2026-12-10 — autonomous implementation checkpoint
+
+This section supersedes earlier status statements above where they described PR #15 as unmerged or the main branch as missing a pnpm lockfile.
+
+### Main branch and MAC/MeBuMIP integration
+
+- PR #15 was squash-merged into `main` after its exact-head CI and MeBuMIP Phase 1 verification passed. Merge commit: `52fefccd23f9db0c3e626dcb3f5abe1c8c773b7b`.
+- PR #25 added a reproducible pnpm lockfile generated from the actual main-branch workspace manifests. Its exact verification passed frozen install, MongoDB replica-set startup, both OpenAPI contracts, route drift, docs mirror, lint, typecheck, tests and full workspace build. Merge commit: `9c1436a85d46fabcea218518afdd3640a56605e7`.
+- PR #18 was reconciled with current main using two-parent merge commit `615cab58ebd6e8205bf6929ab4a390682f017001`. GitHub reports the PR mergeable. Exact-head CI run [48566052226](https://github.com/openpayglobal/zurios/actions/runs/48566052226), MeBuMIP Phase 1 verification [48566052409](https://github.com/openpayglobal/zurios/actions/runs/48566052409), CodeQL [48566052618](https://github.com/openpayglobal/zurios/actions/runs/48566052618) and CodeQL triage [48566044391](https://github.com/openpayglobal/zurios/actions/runs/48566044391) passed. PR #18 remains draft because a fresh deployment and Production dependency acceptance have not been verified.
+
+### Vercel deployment blocker
+
+- The canonical projects remain `zurios`, `zurios-api`, `zuri-mebumip` and `zuri-mebumip-api`.
+- The earlier failed builds were tied to commits that did not yet contain `pnpm-lock.yaml`. That specific main-branch defect is now fixed.
+- A fresh Preview deployment attempt returned HTTP 402 `api-deployments-free-per-day` and a 24-hour retry window. This is a Vercel team deployment quota, not a source-code CI failure. No quota bypass, plan upgrade or Production promotion was attempted.
+- Production environment configuration, MAC-to-Vercel OIDC secret delivery, database health and the four project aliases remain unverified. Do not infer them from source CI.
+
+### Business domain implementation
+
+- Branch `feat/domain-services-v2-current-platform` is integrating the broader domain-service increment into the reconciled platform baseline.
+- Added compiled runtime packages for `@zuri/domain-contracts` and `@zuri/domain-services`; the expanded contract set covers Inventory, ERP, POS, CRM, HR, Payroll, Payments, Commerce, Assets, Projects, Workflow and Supply Chain.
+- Added authenticated API domain routes, tenant/org/location RBAC/ABAC scope checks, replica-set integration tests, tenant-scoped unique indexes, and OpenAPI 3.1 path definitions.
+- Expanded the route-drift gate to include auth, platform administration and business routes. At the current source checkpoint it reports 110 documented paths and 72 idempotent mutations.
+- This branch is still under verification. Earlier CI attempts exposed contract/export and OpenAPI drift issues; those were corrected in source. The latest exact-head lockfile, typecheck, integration-test and build runs must pass before this increment is considered implemented.
+- The domain services are not Production accepted. External payment/carrier integrations, HR/payroll jurisdiction validation, offline replay UX, 6A.6 security, backup/restore and independent operational acceptance remain outstanding.
+
+**Current release state:** main CI is green; PR #18 source checks are green; business domain service integration is in progress; Vercel Preview/Production verification is blocked by the deployment quota. Phase 1 and Production readiness remain **In progress / Blocked**, not Complete.
