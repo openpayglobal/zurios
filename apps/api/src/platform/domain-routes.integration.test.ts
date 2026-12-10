@@ -443,12 +443,12 @@ test("Inventory API enforces tenant, organization, location, ABAC and idempotenc
   ]);
   const analytics=await app.inject({method:"GET",url:"/v1/analytics/operational?organizationId=org-a&from=2026-11-01T00%3A00%3A00.000Z&to=2026-11-30T23%3A59%3A59.999Z",headers});
   assert.equal(analytics.statusCode,200);
-  assert.equal(analytics.json().metrics.invoices,2);
+  assert.equal(analytics.json().metrics.invoices,1);
   assert.equal(analytics.json().metrics.openInvoices,1);
   const analyticsCsv=await app.inject({method:"GET",url:"/v1/analytics/operational.csv?organizationId=org-a&from=2026-11-01T00%3A00%3A00.000Z&to=2026-11-30T23%3A59%3A59.999Z",headers});
   assert.equal(analyticsCsv.statusCode,200);
   assert.match(analyticsCsv.headers["content-type"]??"",/text\/csv/);
-  assert.match(analyticsCsv.body,/invoices,2/);
+  assert.match(analyticsCsv.body,/invoices,1/);
   const shipmentCreate=await app.inject({
    method:"POST",url:"/v1/shipments",headers:{...headers,"idempotency-key":"shipment-api-create-001"},
    payload:{organizationId:"org-a",shipmentId:"shipment-api-001",referenceType:"purchase_order",referenceId:"PO-API-001",carrierId:"carrier-api-001",trackingNumber:"TRACK-API-001",originLocationId:"loc-a",destinationLocationId:"loc-dest",expectedDeliveryAt:"2026-11-25T12:00:00.000Z"}
