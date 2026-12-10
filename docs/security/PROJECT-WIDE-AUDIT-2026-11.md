@@ -373,3 +373,17 @@ Repository tree: 237 tracked files at this checkpoint. Focused review included:
 - The previously observed Vercel Preview deployment quota response (HTTP 402 `api-deployments-free-per-day`) remains a deployment blocker; no new deployment was claimed in this checkpoint.
 
 **Status:** source fix and exact-head GitHub verification complete; dependency reconciliation and deployed/Production acceptance remain outstanding.
+
+
+
+
+### Inventory release and reservation-expiry lifecycle — 10 December 2026
+
+- Corrected the reservation release outbox event from `inventory.stock.reserved` to `inventory.stock.released`; contract event types now include both release and expiry.
+- Added transactional `expireReservation` and bounded `expireDueStockReservations` processing. Due reservations release reserved quantities, append stock-ledger legs, transition to `expired`, and write audit/outbox events atomically.
+- Added replica-set coverage for release-event identity, released stock balances, expiry state and stock restoration.
+- Exact-head CI run [48674290783](https://github.com/openpayglobal/zurios/actions/runs/48674290783) passed lint, typecheck, replica-set tests and build. CodeQL [48674290821](https://github.com/openpayglobal/zurios/actions/runs/48674290821) passed. Security triage [48674290753](https://github.com/openpayglobal/zurios/actions/runs/48674290753) reported 95 findings, 94 covered by the global limiter, one documented high-entropy token-hash false positive and zero actionable findings. Lockfile migration verification [48674290761](https://github.com/openpayglobal/zurios/actions/runs/48674290761) passed.
+- The bounded expiry function still requires a trusted scheduler/worker invocation; automatic scheduling and operational monitoring are not yet implemented.
+- PR #26 remains draft and dependent on PR #18. Current comparison is diverged: 112 commits ahead, 12 behind; reconcile dependency ancestry before merge. No Production acceptance or fresh Preview deployment is claimed.
+
+**Status:** source-level release and expiry settlement verified; scheduler integration, dependency reconciliation and deployed acceptance outstanding.
