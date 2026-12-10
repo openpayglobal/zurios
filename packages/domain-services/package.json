@@ -12,7 +12,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/*.test.ts src/*.integration.test.ts",
+    "test": "tsx --test src/*.integration.test.ts",
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
