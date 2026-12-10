@@ -1,28 +1,39 @@
-import {connectMongo,closeMongo} from "../src/db/mongo.js";
-import {coreCollections,upsertPolicy} from "@zuri/core-platform";
+import { connectMongo, closeMongo } from "../src/db/mongo.js";
+import { coreCollections, upsertPolicy } from "@zuri/core-platform";
+import { buildAbacBackfillPlan } from "../src/platform/abac-backfill.js";
 
-const apply=process.env.ABAC_BACKFILL_APPLY==="true";
-const db=await connectMongo();
-let membershipPolicies=0,platformPolicies=0,skipped=0;
-try{
- const collections=coreCollections(db);
- const memberships=await collections.memberships.find({status:{$in:["active","invited","suspended"]}}).toArray();
- for(const membership of memberships){
-  const roleIds=membership.roleIds??[];
-  if(!roleIds.length){skipped++;continue;}
-  const roles=await collections.roles.find({tenantId:membership.tenantId,roleId:{$in:roleIds},status:"active"},{projection:{_id:0,permissionKeys:1}}).toArray();
-  const actions=[...new Set(roles.flatMap(role=>role.permissionKeys??[]))];
-  if(!actions.length){skipped++;continue;}
-  if(apply)await upsertPolicy(db,membership.tenantId,"bootstrap:abac-backfill",{key:"membership-role:"+membership.membershipId,effect:"allow",priority:0,subject:{userId:membership.userId},resource:{},actions,conditions:{}});
-  membershipPolicies++;
- }
- const grants=await db.collection("platform_operator_grants").find({status:"active"}).toArray();
- for(const grant of grants){
-  const actions=[...new Set(grant.permissionKeys??[])];
-  if(!actions.length){skipped++;continue;}
-  if(apply)await upsertPolicy(db,"platform","bootstrap:abac-backfill",{key:"platform-operator:"+grant.grantId,effect:"allow",priority:0,subject:{userId:grant.userId},resource:{resourceType:"platform_admin"},actions,conditions:{}});
-  platformPolicies++;
- }
- process.stdout.write(JSON.stringify({mode:apply?"apply":"dry-run",membershipPolicies,platformPolicies,skipped})+"\n");
- if(!apply)process.stdout.write("Set ABAC_BACKFILL_APPLY=true to persist these idempotent allow policies. RBAC checks remain mandatory.\n");
-}finally{await closeMongo();}
+const apply = process.env.ABAC_BACKFILL_APPLY === "true";
+const db = await connectMongo();
+
+try {
+  const collections = coreCollections(db);
+  const [memberships, roles, platformGrants] = await Promise.all([
+    collections.memberships.find({ status: "active" }).toArray(),
+    collections.roles.find({ status: "active" }).toArray(),
+    db.collection("platform_operator_grants").find({ status: "active" }).toArray(),
+  ]);
+  const plan = buildAbacBackfillPlan({ memberships, roles, platformGrants });
+
+  if (apply) {
+    for (const policy of plan.policies) {
+      const { tenantId, actorId, ...input } = policy;
+      await upsertPolicy(db, tenantId, actorId, input);
+    }
+  }
+
+  const membershipPolicies = plan.policies.filter((policy) => policy.key.startsWith("membership-role:")).length;
+  const platformPolicies = plan.policies.length - membershipPolicies;
+  process.stdout.write(JSON.stringify({
+    mode: apply ? "apply" : "dry-run",
+    membershipPolicies,
+    platformPolicies,
+    skippedMemberships: plan.skippedMemberships,
+    skippedPlatformGrants: plan.skippedPlatformGrants,
+    writes: apply ? plan.policies.length : 0,
+  }) + "\n");
+  if (!apply) {
+    process.stdout.write("Dry run only. Set ABAC_BACKFILL_APPLY=true to persist these idempotent, user-scoped policies.\n");
+  }
+} finally {
+  await closeMongo();
+}
