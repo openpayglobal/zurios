@@ -52,6 +52,8 @@ jobs:
             process.exit(1);
           }
           let count = 0;
+          let globallyCovered = 0;
+          let actionable = 0;
           for (const file of files) {
             const sarif = JSON.parse(fs.readFileSync(file, "utf8"));
             for (const run of sarif.runs ?? []) {
@@ -72,5 +74,7 @@ jobs:
               }
             }
           }
+          console.log(`GLOBAL_LIMITER_COVERED_FINDINGS=${globallyCovered}`);
+          console.log(`ACTIONABLE_SARIF_FINDINGS=${actionable}`);
           console.log(`TOTAL_SARIF_FINDINGS=${count}`);
           NODE
