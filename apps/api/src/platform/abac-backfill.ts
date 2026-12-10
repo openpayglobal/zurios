@@ -23,7 +23,7 @@ export interface AbacBackfillPolicy {
   key: string;
   effect: "allow";
   priority: 0;
-  subject: { userId: string; membershipId: string };
+  subject: { userId: string; membershipId?: string };
   resource: Record<string, string>;
   actions: string[];
   conditions: Record<string, never>;
