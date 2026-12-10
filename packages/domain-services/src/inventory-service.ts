@@ -83,7 +83,7 @@ async function settleReservation(db:Db,session:ClientSession,tenantId:string,res
  }
  const update=await c.updateOne({tenantId,reservationId,status:"reserved"},{$set:{status:action==="commit"?"committed":"released",updatedAt:now}},{session});
  if(update.matchedCount!==1)throw new Error("RESERVATION_CONCURRENT_MODIFICATION");
- await appendOutboxEvent(db,session,{tenantId,eventType:action==="commit"?"inventory.stock.consumed":"inventory.stock.reserved",aggregateType:"reservation",aggregateId:reservationId,payload:{reservationId,orderId:reservation.orderId,warehouseId:reservation.warehouseId,lines:reservation.lines}});
+ await appendOutboxEvent(db,session,{tenantId,eventType:action==="commit"?"inventory.stock.consumed":"inventory.stock.released",aggregateType:"reservation",aggregateId:reservationId,payload:{reservationId,orderId:reservation.orderId,warehouseId:reservation.warehouseId,lines:reservation.lines}});
  await auditDomainMutation(db,session,tenantId,actorId,action==="commit"?"inventory.reservation.committed":"inventory.reservation.released","inventory_reservation",reservationId,{orderId:reservation.orderId,warehouseId:reservation.warehouseId});
 }
 export async function reserveStock(db:Db,input:unknown,actorId:string){
