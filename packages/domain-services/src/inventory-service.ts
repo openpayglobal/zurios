@@ -92,6 +92,8 @@ export async function reserveStock(db:Db,input:unknown,actorId:string){
  const expiresAt=new Date(reservation.expiresAt);
  if(expiresAt<=new Date())throw new Error("RESERVATION_EXPIRY_MUST_BE_FUTURE");
  return runIdempotentMutation(db,{tenantId:reservation.tenantId,actorId,operation:"inventory.reserve_stock",key:reservation.idempotencyKey,request:reservation},async session=>{
+  const warehouse=await db.collection("inventory_warehouses").findOne({tenantId:reservation.tenantId,warehouseId:reservation.warehouseId,status:"active"},{session});
+  if(!warehouse)throw new Error("WAREHOUSE_NOT_ACTIVE");
   for(const line of reservation.lines){
    await applyDelta(db,session,{onHand:0,reserved:line.quantityMilli,movementId:reservation.reservationId,movementType:"reserve",referenceType:"order",referenceId:reservation.orderId,actorId,occurredAt:new Date(),leg:line.sku},reservation.tenantId,reservation.warehouseId,line.sku,line.quantityMilli);
   }
