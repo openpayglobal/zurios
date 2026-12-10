@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {MongoClient} from "mongodb";
 import {
- createWarehouse,recordStockMovement,reserveStock,commitReservation,releaseReservation,
+ createWarehouse,recordStockMovement,reserveStock,commitReservation,releaseReservation,expireDueStockReservations,
  createAccount,createFiscalPeriod,createPurchaseOrder,createInvoice,postJournalEntry,allocateInvoicePayment,
  registerPosTerminal,openCashierShift,closeCashierShift,completePosSale,refundPosSale,acceptOfflinePosCommand,ensureDomainServiceIndexes
 } from "./index.js";
@@ -55,6 +55,18 @@ test("tenant-scoped Inventory, ERP and POS commands commit with idempotency and 
   balance=await db.collection<any>("inventory_stock_balances").findOne({tenantId,warehouseId:"warehouse-a",sku:"SKU-1"});
   assert.equal(balance.quantityReservedMilli,0);
   assert.equal(balance.quantityOnHandMilli,5000);
+
+  await reserveStock(db,{tenantId,idempotencyKey:"stock-reserve-expiry-001",reservationId:"reservation-expiry-001",orderId:"order-expiry-001",warehouseId:"warehouse-a",lines:[{sku:"SKU-1",quantityMilli:750}],status:"reserved",expiresAt:new Date(Date.now()+60_000).toISOString()},actorId);
+  await db.collection("inventory_reservations").updateOne({tenantId,reservationId:"reservation-expiry-001"},{$set:{expiresAt:new Date(Date.now()-1_000)}});
+  const expiryBatch=await expireDueStockReservations(db,tenantId,"inventory-expiry-worker",25);
+  assert.deepEqual(expiryBatch,{examined:1,expired:1});
+  const expiredReservation=await db.collection("inventory_reservations").findOne({tenantId,reservationId:"reservation-expiry-001"});
+  assert.equal(expiredReservation?.status,"expired");
+  const expiryEvent=await db.collection("outbox_events").findOne({tenantId,aggregateType:"reservation",aggregateId:"reservation-expiry-001"});
+  assert.equal(expiryEvent?.eventType,"inventory.stock.expired");
+  balance=await db.collection<any>("inventory_stock_balances").findOne({tenantId,warehouseId:"warehouse-a",sku:"SKU-1"});
+  assert.equal(balance.quantityReservedMilli,0);
+  assert.equal(balance.quantityAvailableMilli,5000);
 
   await createAccount(db,tenantId,actorId,{accountCode:"1000",name:"Cash",accountType:"asset",normalBalance:"debit"});
   await createAccount(db,tenantId,actorId,{accountCode:"4000",name:"Sales Revenue",accountType:"income",normalBalance:"credit"});
